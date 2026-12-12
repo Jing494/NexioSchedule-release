@@ -57,3 +57,10 @@ ui-shared/src/commonMain/kotlin/com/haooz/chedule/ui/activities/main/CourseSched
 ui-shared/src/commonMain/kotlin/com/haooz/chedule/ui/screens/ReminderTestScreen.kt
 ui-shared/src/commonMain/kotlin/com/haooz/chedule/ui/activities/setting/SettingsScreen.kt
 ui-shared/src/commonMain/kotlin/com/haooz/chedule/ui/activities/setting/SettingsSearch.kt
+# ★ 2026-12-12 补：上游 2.0 把「通知外观」（岛缩略态槽位 / 上课地点精简）整块搬进了
+#   ReminderAppearanceOverlay.kt。岛 B 区联动（effectiveInClassRightMode）的唯一判定点
+#   也跟着搬了过去 —— 上游那边的默认值写的是 0，直接跟就会把「课前在跳秒」
+#   静默改成「正在上课」（v32 修过的那个 bug）。上游一动这个文件必须人工过一眼。
+ui-shared/src/commonMain/kotlin/com/haooz/chedule/ui/activities/ReminderAppearanceOverlay.kt
+# 更新页（上游 2.0 把下载搬到这里）：本 fork 的「解析不到直链就打开发布页」兜底在这。
+ui-shared/src/commonMain/kotlin/com/haooz/chedule/ui/activities/UpdateSettingsScreen.kt
