@@ -973,3 +973,88 @@ AiEduAgentClient.turnStream    → byok.isUsable ? AiDirectClient.turnStream
 
 `tools/ci_check.py` 脚本自报 **49 条**（本轮新增三条：拦截范围只许是免费 AI / BYOK 顺序断言 / 常量必需已定义；三条都反向验证过会红），
 另有 `core/src/commonTest/.../SelfHostedScopeTest` 六组断言钉住 URL 范围。
+
+---
+
+## 四十一、跟上游 2.0.2（2b0fddce，2026-12-12）· 日程 / 通知外观浮层 / 课表页重构
+
+### 一句话
+
+从上游 `c6f9db85`(1.7.3) 跟到 `2b0fddce`(2.0.2-1209)：**183 笔 / 648 文件**（+50588 / −49742 行）。
+内容冲突 24 个 + modify/delete 5 个，合并提交 `d65489e9`，收尾提交 `096a7d95`，
+本地分支 `sync/upstream-2b0fddce`。
+
+这是**跨大版本**的一次（1.7.3 → 2.0.2），上游动的是地基而不是几个页面。
+
+### 上游这轮干了什么
+
+| 上游动作 | 本 fork 的处置 |
+|---|---|
+| **新增「日程」（AgendaItem）**：自定义重复规则（RRULE）、写入系统日历、备份带日程、MCP 工具 | 全部接受。备份走 `FullBackupRestore` 的独立通道（`agenda_items` 顶层键），与本 fork 的「全部用户设置」导出**互不干扰** |
+| **通知外观整块搬进浮层页** `ReminderAppearanceOverlay.kt`：岛左右/息屏/课中槽位 + 上课地点精简 + 预览弹窗 | 接受。本 fork 原先内联在 `CourseReminderScreen` 的那 340 行**已由上游原样搬过去**，逐项核对后删掉本地重复实现 |
+| **课表页/今日页重构**：固定头部（`TodayFixedHeader`）+ 时间轴整日铺开、卡片叠压层序、整摞展开 | 接受结构，本 fork 的假期余额卡改成新结构里的一个 `item` |
+| `HolidayCountdown` 拆成 `HolidayBlocks` | 接受；假期余额卡改走 `HolidayBlocks.holidayBlockAt`（签名相同） |
+| `ScheduleChangeSink` 去掉 `syncWearable`、新增云端 MCP | 接受（本 fork 早已移除手表互联） |
+| SoftGlass 0.1.6 / NexioUI 0.1.7 | 接受；已逐条核对本 fork 用到的 API（`applySoftGlassLive` / `withGlassPerf` 依赖的 `smallBlurRadius`·`refractionScale` / `NexioIcons.Promotions` / `OptionDropdownMenu` …）在新版里都在 |
+| `OverlayDropdownMenu` 删除，统一到 NexioUI `OptionDropdownMenu` | 接受；`CourseReminderScreen` 的用法参数名完全一致，直接换名；孤儿文件删掉 |
+
+### 冲突处置（24 内容 + 5 modify/delete）
+
+| 文件 | 冲突 | 取值 |
+|---|---|---|
+| 4 个 `wearable/*.kt` + `WatchSyncSheet.kt` | modify/delete | **维持删除**（本 fork 无手表互联）；上游新加的 `initWearableSync()` 与 `libs` 依赖行一并丢掉 |
+| `BackupTransfer.kt` | 恢复段结构大改 | 取上游「行表是真相」的结构；本 fork 的「全部用户设置」黑名单式导出/恢复整段保留。**关键**：恢复后**不再** `invalidateAll()` / 重跑 `migrateLegacyEntitiesOnce()` —— 2.0 的课表本体就在行表里，那两步会把刚恢复的课表清掉 |
+| `CourseReminderHelper.kt` | 5 处 | 跨零点课维持本 fork 的 `endMillisFor`（12 小时判据，单一真源）；上游的「结束不晚于开始即跨天」会把 `10:00–09:00` 这类数据错误误判成跨天。测试实时活动维持本 fork 的 phase 参数（上游硬编码 70s/120s，丢了场景覆盖）。`getTomorrowCourses`/`resolveDaySchedule` 去掉 Context 形参（上游改的），两处调用点跟着改 |
+| `CourseReminderScreen.kt` | 10 处（含 340 行重复 UI） | 上游把岛槽位/地点精简搬进外观浮层 → 本地内联块整段删除（连同因此变死的 12 个 state 变量与 2 个 import）。保留：提醒体检卡、提醒内容分组标题、分节范围弹窗（上游并进了综合弹窗，本 fork 的保留） |
+| `TodayScreen.kt` | 7 处 | 取上游新结构（固定头部 + `addCourseSections`），本 fork 的假期余额卡接成 `item(key = "holiday_balance")`。格言卡的分钟节拍保留本 fork 的 `millisToNextMinute` |
+| `TodayAssistantCard.kt` | 1 处 | **两边合并**：取上游的 `smartTipPhaseKey`（修「卡在上一阶段 60 秒」），保留本 fork 的整分唤醒节奏 |
+| `IslandNotificationHelper.kt` 等 | 已自动合并 | 逐项复核本 fork 的 `limitedParallelism(1)` / `cancelIdsWithBypassRetry` / XMSF 批量窗口仍在 |
+| `AiStr.kt` / `ImportStr.kt` | 语种覆盖 | 取上游五语版本，本 fork 的三个免费 AI 文案与 `aiEduEntrySubtitleNeedsByok` 补齐 zhTw/zhHk/ja |
+| `UpdateDialog.kt` | 上游重写 | 取上游（弹窗只负责「要不要去更新」），本 fork 的下载逻辑与兜底**搬去更新页**（见下） |
+| `AppRoutes.kt` / `SettingsSearch.kt` / `SettingsScreen.kt` | import / 路由 / 分组 | 两边都留（`AiEduUrlEntry` + `onOpenAiSettings`、`ReminderTest` 分组 + `AiFeatures`） |
+| `SoftGlassSurface.kt` | 2 处 | 保留本 fork 的两处降级落点（实时 effects + 静态 styleProvider），并入上游 `applySoftGlassLive` |
+| `ScreenSize.kt` / `AlarmReceiver.kt` / `ScheduleEffects.kt` / `ReminderController.kt` / `build.gradle.kts` … | 文档/import/常量 | 取上游措辞（本 fork 的 miuix 指向已过期），常量两边合并 |
+
+### 顺手修掉的真问题
+
+| 问题 | 后果 |
+|---|---|
+| **岛 B 区默认值**：上游外观浮层读 `island_in_class_right_mode` 默认写 `0` | 把「课前在跳秒、上课后变静态」这个 **v32 修过的 bug 原样复活**。改回 `-1` 哨兵并接回 `effectiveInClassRightMode` 唯一判定 |
+| **门禁 [10] 路径过期**：判定点搬到外观浮层 | 路径不跟着搬 → 守卫静默失效（正是它当场抓出上面那条） |
+| **更新页缺兜底**：上游解析不到直链只报「获取下载地址失败」 | 两个源都查不到时用户只能对着报错发呆；把 v37 的「打开发布页」兜底搬过去 |
+| `CourseReminderHelper` 两处 `resolveDaySchedule(context, …)` | 上游去掉 Context 形参 → 编译错 |
+| `OverlayDropdownMenu.kt` 成了孤儿 | 上游删了它，全仓已无引用；留着只是噪音 |
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `tools/ci_check.py` | **49 条全绿**（含反向验证：把岛 B 区默认值改回 0 → 第 [10] 条会红） |
+| `tools/check_braces.py` | 747 个 .kt 全一致 |
+| `tools/check_secrets.py` | 无凭据外泄 |
+| 全仓 own-package import 反查 | 0 处悬空（排除 SQLDelight/Compose Resources 生成类） |
+| 跨平台接口实现一致性 | `ReminderController`(3) / `ScheduleChangeSink`(3) / `UpdateController` / `AppFile` 全部成员齐；`HttpService.streamPost` 有默认实现，iOS/鸿蒙不实现是合法的 |
+| `divergence-watch.txt` | 21 行、每行路径都真实存在；本轮上游命中 16 个，逐条人工复核 |
+| 本地编译 | **没编**（无 Linux 环境），靠 GitHub Actions 验证 |
+
+### 分歧复核（上游命中了 16 个文件，逐条确认本 fork 语义仍在）
+
+| 定制点 | 复核结果 |
+|---|---|
+| 玻璃降级系数 | `withGlassPerf` 4 处（定义 + 2 落点 + 调用）；`glassPerfFactor` 4 处；两条路径都在 |
+| 分钟节拍 | `millisToNextMinute` 7 处；今日页格言卡与助手卡都用整分唤醒 |
+| 全量备份 | `BACKUP_EXTRA_PREFS` 5 处 / `BACKUP_PREFS_TAG` 5 处；导出与恢复两侧对称 |
+| 返校日子词 / 次日文案 | `returnDayVerb`(1) / `nextDayReminderText`(2)，与门禁口径一致 |
+| 岛 B 区联动 | `effectiveInClassRightMode` 3 处（接口默认实现 + 外观浮层 + 门禁） |
+| 提醒体检页 | `ReminderHealth` 54 处 |
+| 更新源指本 fork | `UpdateChecker` 两源 + `UpdateSettingsScreen` 的 `FORK_RELEASES_URL` |
+| 只拦免费 AI / BYOK 优先 | `FREE_AI_CALLS_ENABLED` / `isBlockedSelfHostedCall` 完好；上游只动了 i18n 语种 |
+
+### 遗留（非本轮引入）
+
+- **平板导航形态**上游改成落盘（`994a8a4a`）。本 fork 没有平板专项定制，跟上游即可；真机若要验，
+  冷启动后看顶栏形态是否保持上次选择。
+- **日程写系统日历**需要 `READ_CALENDAR`/`WRITE_CALENDAR` 运行时权限。恢复全量备份时若备份带
+  `agenda_items` 且用户拒绝授权，会**整体中止恢复**（上游设计，避免「课表回来了日程没回来」的半截状态）。
+  首次遇到时提示语是明确的，不是 bug。
+
