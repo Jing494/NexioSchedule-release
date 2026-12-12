@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.i18n.AboutStr
+import com.haooz.chedule.R
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.SettingsStr
@@ -59,13 +60,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 子页路由 → 页面的映射表。
+ * 子页路由 → 页面的映射表，是唯一需要知道「哪个路由对应哪个 Screen」的地方。
  *
- * 这是**唯一**需要知道「哪个路由对应哪个 Screen」的地方 —— 宿主只负责创建
- * [AppRouter]、渲染 [AppNavHost]，不关心具体有哪些页面。
- *
- * 本文件留在 androidApp：页面壳多已迁到 `:ui-shared`，这里只剩映射与 Android 能力装配。
- * 两模块**共享包名**，靠「无同名顶层符号」维持，新增页面时先确认另一侧没有同名文件。
+ * 宿主只负责创建 [AppRouter]、渲染 [AppNavHost]；页面壳多在 `:ui-shared`，这里只剩映射与 Android 能力装配。
+ * 两模块共享包名，靠「无同名顶层符号」维持；新增页面时须确认另一侧没有同名文件。
  */
 @Composable
 fun AppRouteContent(
@@ -101,15 +99,16 @@ fun AppRouteContent(
                 onCopyToClipboard = { text ->
                     val clipboard =
                         context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("MCP 服务", text))
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText(context.getString(R.string.mcp_notification_channel), text)
+                    )
                 },
             )
         }
         AppRoute.AppreciateAuthor -> AppreciateAuthorRoute(router)
 
         // 文档壳路由，Android 注入平台能力。
-        // ⚠ context/activity 必须在组合期取好再捕获 —— `LocalContext.current` 是
-        // @Composable getter，写进非组合 lambda 会编不过。
+        // context/activity 在组合期取好再捕获：LocalContext.current 是 @Composable getter，写进非组合 lambda 编不过。
         AppRoute.PreferenceSettings -> {
             val context = LocalContext.current
             val activity = LocalActivity.current
@@ -320,7 +319,9 @@ fun AppRouteContent(
         )
         AppRoute.EducationalImport -> AndroidEducationalImportRoute(router)
         AppRoute.WebImport -> AndroidWebImportRoute(router)
-        // AI 教务导入：同一个网页宿主，只是脚本由模型现场写（沙箱接住，课程走本地预览）
+        // AI 教务导入：第一步输入网址（内嵌），第二步全屏网页
+        AppRoute.AiEduUrlEntry -> AiEduUrlEntryRoute(router)
+        // 同一个网页宿主，只是脚本由模型现场写（沙箱接住，课程走本地预览）
         AppRoute.AiEduImport -> AndroidAiEduImportRoute(router)
         AppRoute.AiEduImportHistory -> AiEduImportHistoryRoute(router)
         AppRoute.AiEduPreview -> AiEduPreviewRoute(router)
@@ -357,7 +358,6 @@ private fun AndroidBackupAndMigrationRoute(
         // 导入选文件 / 导出另存为（SAF）
         scheduleFileController = remember { AndroidScheduleFileController(context) },
         // WebDAV 恢复后的提醒重排
-        onHolidayDataChanged = { CourseReminderHelper.onHolidayDataChanged(context) },
         // 分享口令取回（OkHttp + Gson）
         onFetchShareCode = { code ->
             ShareCodeApi.fetchShare(code).map {
@@ -447,7 +447,7 @@ private fun AndroidAboutRoute(router: AppRouter) {
                 cropped.asImageBitmap()
             }
     }
-    com.haooz.chedule.ui.navigation.AboutRoute(
+    AboutRoute(
         router = router,
         appVersion = remember(AppLanguage.resolved) { packageInfo?.versionName ?: AboutStr.unknownVersion() },
         appName = remember(AppLanguage.resolved) {
@@ -469,7 +469,7 @@ private fun AndroidAboutRoute(router: AppRouter) {
  */
 @Composable
 private fun AndroidEducationalImportRoute(router: AppRouter) {
-    com.haooz.chedule.ui.navigation.EducationalImportRoute(
+    EducationalImportRoute(
         router = router,
         isInFreeformWindow = isInFreeformWindow(),
     )
@@ -478,7 +478,7 @@ private fun AndroidEducationalImportRoute(router: AppRouter) {
 /** 网页导入：教务导入的第二步，独立一层（返回先回学校选择页）。 */
 @Composable
 private fun AndroidWebImportRoute(router: AppRouter) {
-    com.haooz.chedule.ui.navigation.WebImportRoute(
+    WebImportRoute(
         router = router,
         webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
     )

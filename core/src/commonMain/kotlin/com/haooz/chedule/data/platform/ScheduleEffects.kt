@@ -3,7 +3,7 @@ package com.haooz.chedule.data.platform
 import kotlin.concurrent.Volatile
 
 /**
- * 课程 / 课表数据变更后的**平台副作用**：重排提醒、刷新小组件。
+ * 课程 / 课表变更后的平台副作用：重排提醒、刷新小组件。
  *
  * ⚠ 设计红线：只暴露「发生了什么」，**不暴露「用什么机制做」** ——
  * iOS 没有 `AlarmManager` / `AppWidgetManager`；一旦把

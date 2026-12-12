@@ -1,8 +1,7 @@
 /**
- * AI 教务导入：沿用教务网页导入页的外壳（顶栏、WebView、底部悬浮条），在其上叠一层 AI 对话。
+ * AI 教务导入：沿用网页导入页外壳（顶栏、WebView、底部悬浮条），其上叠加 AI 对话。
  *
- * 对话必须留在本页内、以底部浮层形式出现：工具都在这台 WebView 上执行，
- * 页面一旦离开组合，WebView 就被销毁。
+ * 对话必须留在本页：工具都在这台 WebView 上执行，页面离开组合后 WebView 即被销毁。
  */
 package com.haooz.chedule.ui.activities.eduimport
 
@@ -17,7 +16,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,7 +52,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
@@ -62,6 +63,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
@@ -94,7 +97,9 @@ import com.haooz.chedule.data.storage.getStringOrNull
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
+import androidx.compose.runtime.DisposableEffect
 import com.haooz.chedule.ui.ai.AiEduPreviewHolder
+import com.haooz.chedule.ui.ai.AiEduUrlHolder
 import com.haooz.chedule.ui.ai.EduAgentSession
 import com.haooz.chedule.ui.ai.EduAgentUiState
 import com.haooz.chedule.ui.ai.EduChatItem
@@ -120,6 +125,7 @@ import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
+import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.window.toShape
 import com.haooz.chedule.ui.web.EduCourseJson
 import com.haooz.chedule.ui.web.EduImportSelection
@@ -142,7 +148,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.button.ButtonDefaults
 import androidx.compose.material3.Icon
-import com.haooz.nexioui.textfield.TextField
+import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
@@ -153,7 +159,7 @@ import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.material3.Text as PlainText
@@ -162,7 +168,7 @@ private const val PREFS_AI_EDU = "ai_edu_import_prefs"
 private const val KEY_LAST_URL = "last_url"
 
 /** 右上角「历史」图标：1024×1024 的时钟 SVG，路径直接交给 [PathParser] 解析成 [ImageVector]。 */
-private val AiEduHistoryIcon: ImageVector by lazy {
+internal val AiEduHistoryIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "AiEduHistory",
         defaultWidth = 24.dp,
@@ -187,21 +193,36 @@ private const val AI_EDU_HISTORY_PATH =
         "a42.368 42.368 0 0 0 60.032-0.298667 42.666667 42.666667 0 0 0 0.298666-60.032" +
         "L554.666667 537.130667z"
 
-/** 对话浮层占屏高比例：上面露出的一截网页就是「悬浮小窗」。 */
+/** 对话浮层占屏高比例；上方露出的网页构成悬浮小窗。 */
 private const val ChatSheetFraction = 0.64f
 
-/** 悬浮输入条的高度估算：列表要靠它留出底部空白，否则最后一条会被压在输入框下面。 */
+/** 悬浮输入条高度估算；列表据此预留底部空白，避免末条被输入框遮挡。 */
 private val ComposerHeight = 52.dp
 private val ComposerButtonSize = 48.dp
 
-/** 对话区统一左右留白：气泡、过程段、输入条、状态条共用一条基准线。 */
+/** 对话区统一左右留白，气泡、过程段、输入条与状态条共用基准线。 */
 private val ChatHPadding = 12.dp
 
 /** 顶部悬浮头 + 渐变遮罩的高度。 */
 private val ChatTopInset = 64.dp
 
-/** 对话浮层离屏幕左/右/下的距离；底部圆角要跟着收窄同样的量才能与屏幕同心。 */
+/** 手机浮层距屏幕左、右、下的距离。 */
 private val ChatSheetInset = 4.dp
+
+/** 手机浮层底部圆角相对屏幕物理圆角的收窄量，与 4dp 离屏间距独立。 */
+private val ChatSheetCornerInset = 2.dp
+
+// ── 平板：对话常驻右侧，口径对齐侧边导航栏 ──
+/** 平板对话面板占屏宽比例。 */
+private const val ChatPanelWidthFraction = 0.32f
+/** 面板距屏幕边缘，与侧栏 SideInset / BottomInset 一致。 */
+private val ChatPanelEdgeInset = 12.dp
+/** 面板圆角 = 屏幕物理圆角 − 10dp；屏幕圆角统一入口保证读不到时也有 20dp。 */
+private val ChatPanelCornerInset = 10.dp
+
+/** 面板推入/退出曲线；面板浮于网页之上，不引起网页重排。 */
+private val ChatEnterEasing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f)
+private val ChatExitEasing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
 
 /** 流式思考的展示高度：约 4 行，超出部分靠自动贴底滚上来。 */
 private val StreamingThinkingMaxHeight = 78.dp
@@ -212,10 +233,7 @@ private enum class Stage { Web, Chat }
 fun AiEduImportScreen(
     webHostFactory: @Composable (WebHostConfig, WebHostEvents) -> WebHost,
     onBack: () -> Unit,
-    onOpenHistory: () -> Unit,
     onOpenPreview: () -> Unit,
-    /** 地址命中本地适配后，用户选择走现成适配器导入 */
-    onOpenAdapterImport: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -227,17 +245,12 @@ fun AiEduImportScreen(
     val chromeTint = NexioTheme.colorScheme.primary.toArgb().toLong()
 
     var stage by remember { mutableStateOf(Stage.Web) }
-    var urlInput by remember {
-        mutableStateOf(AppStorage.store(PREFS_AI_EDU).getStringOrNull(KEY_LAST_URL).orEmpty())
-    }
-    var openedUrl by remember { mutableStateOf<String?>(null) }
-    // 本地已有匹配适配时，先让用户选「用现成适配」还是「继续 AI」；两个状态一起出现
-    val localSchools = remember { SchoolRepository().getSchools() }
-    var matchedSchool by remember { mutableStateOf<SchoolData?>(null) }
-    var pendingUrl by remember { mutableStateOf<String?>(null) }
-    // 顶栏跟着网页标题走（同 WebImportScreen）：进去以后这条顶栏就是「你在看哪一页」
+    // 地址由入口页经 holder 传入；本页只负责网页与对话，不再输入网址。
+    val openedUrl = remember { AiEduUrlHolder.take() }
+    DisposableEffect(Unit) { onDispose { AiEduUrlHolder.clear() } }
+    // 顶栏标题跟随网页标题
     var webPageTitle by remember(AppLanguage.resolved) { mutableStateOf(CommonStr.loading()) }
-    // 网页顶部取色：顶栏文字/图标按页面背景反色，不跟应用深浅主题（同 WebImportScreen）
+    // 网页顶部取色：顶栏文字与图标按页面背景反色，不跟随应用深浅主题
     var webTopColor by remember { mutableStateOf<Color?>(null) }
     val themeBarColor = NexioTheme.colorScheme.onSurface
     val webBarContentColor = when {
@@ -252,9 +265,9 @@ fun AiEduImportScreen(
 
     val session = remember { EduAgentSession() }
     val state by session.state.collectAsState()
-    // 拉着同一段对话：用户收起浮层去网页里登录 / 翻课表后，底栏给他回来的入口
+    // 同一段对话常驻：收起浮层后，底栏提供回到对话的入口
     val hasConversation = state.items.isNotEmpty()
-    // WebViewScreen 内部 remember 出来的宿主，通过 onHostReady 交过来 —— agent 的工具都在它上面跑
+    // WebViewScreen 内部创建的宿主经 onHostReady 交出，agent 工具都在其上执行
     var host by remember { mutableStateOf<WebHost?>(null) }
 
     val liquidGlassBackdrop: LayerBackdrop = rememberLayerBackdrop()
@@ -270,28 +283,17 @@ fun AiEduImportScreen(
         } else null
     )
     NativeDocumentActionEffect(
-        if (openedUrl == null) {
-            // 还没进网页时没有可刷新的东西，右上角换成「历史」
-            NativeDocumentAction(
-                symbol = "clock.arrow.circlepath",
-                label = ImportStr.aiEduHistory(),
-                onClick = onOpenHistory,
-            )
-        } else {
-            NativeDocumentAction(
-                symbol = "arrow.clockwise",
-                label = ImportStr.refresh(),
-                onClick = { host?.reload() },
-            )
-        }
+        NativeDocumentAction(
+            symbol = "arrow.clockwise",
+            label = ImportStr.refresh(),
+            onClick = { host?.reload() },
+        )
     )
 
-    LaunchedEffect(openedUrl) {
-        val url = openedUrl ?: return@LaunchedEffect
-        // 换了一个教务系统：旧学校的请求记录与对话都不能留给下一次分析
+    LaunchedEffect(Unit) {
+        // 进网页即清掉上一轮的请求记录与对话（地址已由入口页写入历史 URL）
         EduNetLogStore.clear()
         session.reset()
-        AppStorage.store(PREFS_AI_EDU).edit { putString(KEY_LAST_URL, url) }
     }
 
     val startAnalyze: () -> Unit = {
@@ -329,6 +331,11 @@ fun AiEduImportScreen(
         val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val blurHeight = PageBlurBaseHeight + (statusBarHeight - nativeBarInset).coerceAtLeast(0.dp)
         val contentTopInset = paddingValues.calculateTopPadding() + nativeBarInset
+        // 平板：对话常驻右侧、以浮层盖在网页之上；手机仍是底部浮层。
+        // 侧栏不引起页面避让，网页始终全宽。
+        val isPad = isTabletWidth()
+        val chatPanelWidth = (screenWidthDp() * ChatPanelWidthFraction).dp
+        val panelTop = if (nativeChrome != null) nativeBarInset else statusBarHeight + 2.dp
         // 顶栏与底部悬浮条共用：录的是 WebView 的离屏层
         val webContentBackdrop = rememberLayerBackdrop()
 
@@ -340,12 +347,12 @@ fun AiEduImportScreen(
                 adapterId = "",
                 importUrl = openedUrl,
                 assetJsPath = null,
-                // AI 分析要先看页面自己打过哪些接口：记录器从首个文档的 document-start 就挂上
+                // AI 分析依赖页面请求记录，记录器从首个文档的 document-start 挂载
                 netRecorderEnabled = true,
                 webContentBackdrop = webContentBackdrop,
                 contentTopPadding = (contentTopInset + topBarHeightDp + 12.dp).coerceAtLeast(0.dp),
                 onBack = onBack,
-                // AI 这条路不接原生桥：课程必须过本地预览，直连落库就绕过确认了
+                // 此路径不接原生桥：课程须经本地预览，直连落库会绕过确认
                 onImportComplete = {},
                 onTaskCompleted = {},
                 onPageTitleChanged = { webPageTitle = it },
@@ -354,7 +361,7 @@ fun AiEduImportScreen(
                 webHostFactory = webHostFactory,
                 dockTitle = ImportStr.aiEduImportTitle(),
                 dockSubtitle = if (hasConversation) ImportStr.aiEduResumeHint() else ImportStr.aiEduDockHint(),
-                // 已经聊过就变成「继续对话」：用户登完录 / 翻到课表页后能回到同一段上下文
+                // 已有对话时按钮变为「继续对话」，可回到同一段上下文
                 primaryActionText = if (hasConversation) ImportStr.aiEduResumeChat() else ImportStr.aiEduStart(),
                 primaryActionEnabled = openedUrl != null,
                 onPrimaryAction = {
@@ -366,23 +373,52 @@ fun AiEduImportScreen(
                 },
             )
 
-            // ── 对话：底部浮层，上方露出网页 ──
+            // ── 对话：手机底部浮层（上方露网页）；平板常驻右侧、浮层盖过网页与顶栏 ──
+            // zIndex 置顶：侧栏不参与页面布局避让，直接盖在网页与顶栏之上。
             AnimatedVisibility(
                 visible = stage == Stage.Chat,
-                enter = slideInVertically(
-                    animationSpec = tween(
-                        durationMillis = 480,
-                        easing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f),
-                    )
-                ) { it },
-                exit = slideOutVertically(
-                    animationSpec = tween(320, easing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f))
-                ) { it },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = ChatSheetInset, end = ChatSheetInset, bottom = ChatSheetInset),
+                // 平板从右侧推入，手机从底部升起，共用同一条错落曲线
+                enter = if (isPad) {
+                    slideInHorizontally(
+                        animationSpec = tween(480, easing = ChatEnterEasing)
+                    ) { it }
+                } else {
+                    slideInVertically(
+                        animationSpec = tween(480, easing = ChatEnterEasing)
+                    ) { it }
+                },
+                exit = if (isPad) {
+                    slideOutHorizontally(
+                        animationSpec = tween(320, easing = ChatExitEasing)
+                    ) { it }
+                } else {
+                    slideOutVertically(
+                        animationSpec = tween(320, easing = ChatExitEasing)
+                    ) { it }
+                },
+                modifier = Modifier.zIndex(10f).then(
+                    if (isPad) {
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .width(chatPanelWidth)
+                            .fillMaxHeight()
+                            .padding(
+                                top = panelTop,
+                                end = ChatPanelEdgeInset,
+                                bottom = ChatPanelEdgeInset,
+                            )
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(
+                                start = ChatSheetInset,
+                                end = ChatSheetInset,
+                                bottom = ChatSheetInset,
+                            )
+                    }
+                ),
             ) {
-                ChatSheet(
+                ChatSheet(isPad = isPad,
                     state = state,
                     onStop = { session.requestStop() },
                     onSend = { text ->
@@ -411,7 +447,7 @@ fun AiEduImportScreen(
                                 )
                                 onOpenPreview()
                             } else if (parsed != null) {
-                                // 一门都留不下：必须说清楚为什么，不能静默无反应
+                                // 无一门可用时必须说明原因，不能静默无反馈
                                 showToast(
                                     ImportStr.aiEduDraftNothingUsable(parsed.skipped.size),
                                     longDuration = true,
@@ -423,61 +459,6 @@ fun AiEduImportScreen(
                 )
             }
 
-            // ── 地址没填时：先让人填地址，别让他对着一片白页面猜 ──
-            if (openedUrl == null) {
-                UrlEntryOverlay(
-                    urlInput = urlInput,
-                    onUrlChange = { urlInput = it },
-                    onOpen = {
-                        val normalized = normalizeEduUrl(urlInput)
-                        if (normalized == null) {
-                            showToast(ImportStr.aiEduNeedUrl())
-                        } else {
-                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            // 本地已有这个站点的适配时先弹出来：能走现成脚本就不必让模型重写
-                            val matched = findLocalSchoolForUrl(normalized, localSchools)
-                            if (matched == null) {
-                                openedUrl = normalized
-                            } else {
-                                pendingUrl = normalized
-                                matchedSchool = matched
-                            }
-                        }
-                    },
-                )
-            }
-
-            AdapterSelectionBottomSheet(
-                show = matchedSchool != null,
-                school = matchedSchool,
-                liquidGlassBackdrop = liquidGlassBackdrop,
-                onDismissRequest = {
-                    matchedSchool = null
-                    pendingUrl = null
-                },
-                onAdapterSelected = { school, adapter ->
-                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                    matchedSchool = null
-                    pendingUrl = null
-                    EduImportSelection.set(school, adapter)
-                    onOpenAdapterImport()
-                },
-                footerContent = {
-                    FlatTextButton(
-                        text = ImportStr.aiEduContinue(),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            val url = pendingUrl
-                            matchedSchool = null
-                            pendingUrl = null
-                            if (url != null) openedUrl = url
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                },
-            )
-
             // iOS 顶栏归系统，Compose 渐变模糊顶栏整条不画（同 WebImportScreen）
             if (nativeChrome == null) ProgressiveBlurTopBar(
                 backdrop = liquidGlassBackdrop,
@@ -485,8 +466,8 @@ fun AiEduImportScreen(
                 blurAlpha = 0f,
             ) {
                 CollapsibleTopAppBar(
-                    title = if (openedUrl == null) ImportStr.aiEduImportTitle() else webPageTitle,
-                    // 折叠标题：本页内容是网页 + 浮层，展开大标题只会把网页挤下去
+                    title = webPageTitle,
+                    // 折叠标题：本页为网页加浮层，展开大标题会挤压网页
                     showLargeTitle = false,
                     showShadow = false,
                     titleColor = webBarContentColor,
@@ -513,85 +494,25 @@ fun AiEduImportScreen(
                     } else null,
                     endAction = if (showNavigationActions) {
                         { backdropAlpha, shadowAlpha ->
-                            if (openedUrl == null) {
-                                IconButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                        onOpenHistory()
-                                    },
-                                    backdrop = liquidGlassBackdrop,
-                                    icon = AiEduHistoryIcon,
-                                    iconTint = webBarContentColor.copy(alpha = 0.85f),
-                                    contentDescription = ImportStr.aiEduHistory(),
-                                    performHapticFeedback = false,
-                                    iconSize = 22.dp,
-                                    backdropAlpha = backdropAlpha,
-                                    shadowAlpha = shadowAlpha,
-                                )
-                            } else {
-                                IconButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                        host?.reload()
-                                    },
-                                    backdrop = liquidGlassBackdrop,
-                                    icon = NexioIcons.Refresh,
-                                    iconTint = webBarContentColor.copy(alpha = 0.85f),
-                                    contentDescription = ImportStr.refresh(),
-                                    performHapticFeedback = false,
-                                    iconSize = 24.dp,
-                                    backdropAlpha = backdropAlpha,
-                                    shadowAlpha = shadowAlpha,
-                                )
-                            }
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                    host?.reload()
+                                },
+                                backdrop = liquidGlassBackdrop,
+                                icon = NexioIcons.Refresh,
+                                iconTint = webBarContentColor.copy(alpha = 0.85f),
+                                contentDescription = ImportStr.refresh(),
+                                performHapticFeedback = false,
+                                iconSize = 24.dp,
+                                backdropAlpha = backdropAlpha,
+                                shadowAlpha = shadowAlpha,
+                            )
                         }
                     } else null,
                 )
             }
         }
-    }
-}
-
-// ════════════════════════════════════════════════════════════════════════
-//  地址入口
-// ════════════════════════════════════════════════════════════════════════
-
-@Composable
-private fun UrlEntryOverlay(
-    urlInput: String,
-    onUrlChange: (String) -> Unit,
-    onOpen: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NexioTheme.colorScheme.surface)
-            .padding(horizontal = 16.dp)
-            .padding(top = 120.dp)
-    ) {
-        Text(
-            text = ImportStr.aiEduUrlHint(),
-            style = NexioTheme.textStyles.body2,
-            color = NexioTheme.colorScheme.onSurfaceVariantActions,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        TextField(
-            value = urlInput,
-            onValueChange = onUrlChange,
-            minLines = 4,
-            maxLines = 4,
-            label = ImportStr.aiEduUrlLabel(),
-            useLabelAsPlaceholder = true,
-        )
-        Spacer(Modifier.height(12.dp))
-        FlatTextButton(
-            text = ImportStr.aiEduOpen(),
-            onClick = onOpen,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -610,27 +531,38 @@ private fun ChatSheet(
     onSend: (String) -> Unit,
     onPreview: () -> Unit,
     onCollapse: () -> Unit,
+    /** 平板右侧常驻面板；手机为底部浮层 */
+    isPad: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
     val bubbleMax = (screenWidthDp() * 0.8f).dp.coerceAtMost(520.dp)
-    // 顶部沿用 BlurBottomSheet 的 36dp；底部两角贴合屏幕物理圆角
     val density = LocalDensity.current
     val screenCorners = rememberScreenCornerRadiiPx()
-    val sheetShape = remember(screenCorners, density) {
-        val topPx = with(density) { 36.dp.toPx() }
-        // 浮层离屏幕边缘 4dp，底部圆角同步减掉才和屏幕圆角同心
-        val bottomInsetPx = with(density) { ChatSheetInset.toPx() }
-        ScreenCornerRadiiPx(
-            topLeft = topPx,
-            topRight = topPx,
-            bottomRight = (screenCorners.bottomRight - bottomInsetPx).coerceAtLeast(0f),
-            bottomLeft = (screenCorners.bottomLeft - bottomInsetPx).coerceAtLeast(0f),
-        ).toShape(density)
+    val sheetShape = remember(screenCorners, density, isPad) {
+        if (isPad) {
+            // 平板右侧面板：四角同侧栏口径（屏幕物理圆角 − 10dp）；
+            // 边缘间距由外层 padding 处理，这里不再收角。
+            val radius = with(density) {
+                (screenCorners.maxRadius.toDp() - ChatPanelCornerInset)
+                    .coerceAtLeast(0.dp).toPx()
+            }
+            ContinuousRoundedRectangle(with(density) { radius.toDp() })
+        } else {
+            // 手机：顶角沿用 BlurBottomSheet 的 36dp；底部两角贴合屏幕物理圆角
+            val topPx = with(density) { 36.dp.toPx() }
+            // 底部圆角按 2dp 收窄（与 4dp 离屏间距分开）
+            val bottomInsetPx = with(density) { ChatSheetCornerInset.toPx() }
+            ScreenCornerRadiiPx(
+                topLeft = topPx,
+                topRight = topPx,
+                bottomRight = (screenCorners.bottomRight - bottomInsetPx).coerceAtLeast(0f),
+                bottomLeft = (screenCorners.bottomLeft - bottomInsetPx).coerceAtLeast(0f),
+            ).toShape(density)
+        }
     }
 
-    // 输入条玻璃的采样源：浮层**内部**的内容（列表 + 底色）。
-    // ⚠ 生产者只包列表，Composer 在它外面 —— 玻璃节点不能采样自己所在的层（见 topics/glass.md）。
+    // 输入条玻璃的采样源：浮层内部的内容；生产者只包列表，Composer 在外，玻璃节点不采样自己所在的层。
     val sheetBackdrop = rememberLayerBackdrop()
     val glassOn = AppMaterialSettings.glassEffectsEnabled()
     val glassStyle = AppMaterialSettings.chromeGlassStyle(
@@ -677,7 +609,7 @@ private fun ChatSheet(
         while (true) {
             withFrameNanos { }
             if (!followStream) {
-                // 已经滑回底部（没有可继续滚的内容）就恢复跟随
+                // 滑回底部且无更多内容时恢复跟随
                 if (!listState.canScrollForward) followStream = true
                 continue
             }
@@ -690,28 +622,58 @@ private fun ChatSheet(
         }
     }
 
+    // 录制层的采样像素由消息内容、计时文字与列表滚动决定。
+    // 滚动位移不进组合，只能在绘制期比对首个可见项位置；运行中文字逐帧揭示、计时每 250ms 变化，
+    // 此时逐帧录制，running=false 后自然停止。
+    val sheetSurface = NexioTheme.colorScheme.surface
+    val sheetRecordKey = remember(
+        rows, state.running, state.error, state.draft, state.queued.size, sheetSurface,
+    ) {
+        listOf(rows, state.running, state.error, state.draft, state.queued.size, sheetSurface)
+    }
+    val sheetRunningNow by rememberUpdatedState(state.running)
+    val sheetMustRecord: () -> Boolean = remember(listState) {
+        var lastIndex = -1
+        var lastOffset = -1
+        {
+            val index = listState.firstVisibleItemIndex
+            val offset = listState.firstVisibleItemScrollOffset
+            val moved = index != lastIndex || offset != lastOffset
+            lastIndex = index
+            lastOffset = offset
+            moved || sheetRunningNow
+        }
+    }
+
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight(ChatSheetFraction)
+            // 平板：外层 AnimatedVisibility 已定宽定高，这里填满即可
+            .then(if (isPad) Modifier.fillMaxSize() else Modifier.fillMaxWidth().fillMaxHeight(ChatSheetFraction))
             .clip(sheetShape)
             .background(NexioTheme.colorScheme.surface)
             .border(0.5.dp, NexioTheme.colorScheme.outline, sheetShape)
+            // 浮层盖在 WebView 上：吞掉落在浮层内的触摸，避免点穿到后面的网页
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            }
             .imePadding()
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(sheetBackdrop)
+                .layerBackdrop(sheetBackdrop, recordKey = sheetRecordKey, mustRecord = sheetMustRecord)
                 .background(NexioTheme.colorScheme.surface)
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
-                // 顶部胶囊 / 收起按钮 / 扶手都是悬浮的，不参与布局：
-                // 靠留白让开它们和渐隐带，内容滑上去时由渐变淡出，不做硬裁断
+                modifier = Modifier.fillMaxSize().scrollEdge(listState),
+                // 顶部胶囊、收起按钮与扶手悬浮不参与布局，靠留白让开；内容上滑时由渐变淡出，不做硬裁断
                 contentPadding = PaddingValues(
                     start = ChatHPadding,
                     end = ChatHPadding,
@@ -722,7 +684,7 @@ private fun ChatSheet(
             ) {
                 items(
                     count = rows.size,
-                    // ⚠ 不能用 atMs 当 key：排队消息会在同一毫秒批量插入，key 撞车 LazyColumn 抛异常
+                    // 用 index 当 key：排队消息会在同一毫秒批量插入，atMs 撞车会让 LazyColumn 抛异常
                     key = { index -> index },
                 ) { index ->
                     when (val row = rows[index]) {
@@ -754,7 +716,7 @@ private fun ChatSheet(
                         )
                     }
                 }
-                // 预览入口放在滚动区尾部：贴底会让它和输入条抢同一块区域，滚到底就能点到
+                // 预览入口置于滚动区尾部，避免与输入条占用同一区域
                 if (state.draft != null) {
                     item(key = "preview") {
                         FlatTextButton(
@@ -767,7 +729,7 @@ private fun ChatSheet(
                 }
             }
 
-            // 顶部渐变遮罩（照 BlurBottomSheet）：常驻、固定 ChatTopInset、多段色标，向下淡出到透明
+            // 顶部渐变遮罩（同 BlurBottomSheet）：常驻、固定 ChatTopInset、多段色标向下淡出到透明
             val scrimColor = NexioTheme.colorScheme.surface
             Box(
                 modifier = Modifier
@@ -846,7 +808,7 @@ private fun List<EduChatItem>.toChatRows(): List<ChatRow> {
                 while (index < size && this[index] !is EduChatItem.User && this[index] !is EduChatItem.Assistant) {
                     index++
                 }
-                // 一个字都没有的思考块本来就不显示，别让它的留白把卡片撑出一段空档
+                // 空且未流式的思考块不显示，避免其留白撑出空档
                 val process = subList(start, index).filterNot {
                     it is EduChatItem.Thinking && it.empty && !it.streaming
                 }
@@ -858,10 +820,8 @@ private fun List<EduChatItem>.toChatRows(): List<ChatRow> {
 }
 
 /**
- * 过程段：一轮里的思考与工具调用按发生顺序排在一起。
- *
- * 不加卡片底板 —— 这些是过程信息，不该和答案气泡抢视觉层级；
- * 只靠统一的间距把连续的步骤收成一组。
+ * 过程段：一轮内的思考与工具调用按发生顺序排列，不加底板，
+ * 靠统一间距收成一组，避免与答案气泡争抢层级。
  */
 @Composable
 private fun ProcessBlock(items: List<EduChatItem>) {
@@ -896,12 +856,7 @@ private fun SheetDragHandle() {
     }
 }
 
-/**
- * 状态条。
- *
- * ⚠ 这里用 `PlainText`（material3 原生）而不是项目的 `Text`：项目的 Text 包了 TextMotionBox，
- * 秒数每 250ms 变一次会不停触发模糊聚焦过渡，整行字看着一直在抖。
- */
+/** 状态条；用 material3 原生 `PlainText` 而非项目的 `Text`，避免秒数变化反复触发文字聚焦过渡。 */
 @Composable
 private fun StatusRow(
     state: EduAgentUiState,
@@ -979,45 +934,33 @@ private fun Composer(
     val capsule = remember { ContinuousCapsule() }
     val capsuleRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.weight(1f),
-            textStyle = NexioTheme.textStyles.body1.copy(color = NexioTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(NexioTheme.colorScheme.primary),
-            maxLines = 1,
-            decorationBox = { inner ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(capsule)
-                        .then(
-                            if (glassOn) {
-                                Modifier.softGlassBackdrop(
-                                    backdrop = backdrop,
-                                    shape = capsule,
-                                    style = glassStyle,
-                                    radiusPx = capsuleRadiusPx,
-                                )
-                            } else {
-                                Modifier.background(NexioTheme.colorScheme.surfaceVariant)
-                            }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(capsule)
+                .then(
+                    if (glassOn) {
+                        Modifier.softGlassBackdrop(
+                            backdrop = backdrop,
+                            shape = capsule,
+                            style = glassStyle,
+                            radiusPx = capsuleRadiusPx,
                         )
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
-                    if (value.isEmpty()) {
-                        PlainText(
-                            text = placeholder,
-                            style = NexioTheme.textStyles.body1,
-                            color = NexioTheme.colorScheme.onSurfaceVariantActions,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    } else {
+                        Modifier.background(NexioTheme.colorScheme.surfaceVariant)
                     }
-                    inner()
-                }
-            }
-        )
+                )
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
+            NativeTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth(),
+                hint = placeholder,
+                textStyle = NexioTheme.textStyles.body1.copy(color = NexioTheme.colorScheme.onSurface),
+                singleLine = true,
+            )
+        }
         Spacer(Modifier.size(10.dp))
         val enabled = value.isNotBlank()
         // 玻璃材质常驻：可用时填主色（白箭头），不可用时填灰，而不是把整块材质降透明
@@ -1085,7 +1028,7 @@ private fun UserBubble(text: String, maxWidth: Dp) {
 
 @Composable
 private fun AssistantBubble(text: String, maxWidth: Dp, streaming: Boolean) {
-    // 模型很爱回 markdown 加粗，这里只做最轻的清洗：留着星号比渲染错更难看
+    // 仅做最轻的 markdown 加粗清洗，保留星号会破坏观感
     val clean = text.stripMarkdownEmphasis()
     val style = LocalTextStyle.current.merge(NexioTheme.textStyles.body1)
         .copy(color = NexioTheme.colorScheme.onSurface)
@@ -1107,18 +1050,18 @@ private fun AssistantBubble(text: String, maxWidth: Dp, streaming: Boolean) {
 }
 
 /**
- * 思考块：过程段里的一段。收起时一行摘要，展开后最高 200dp、超出滚动。
+ * 思考块：收起时一行摘要，展开后最高 200dp、超出滚动。
  *
- * 展开内容交给 [CardExpand]（全站同一条高度 spring + 淡入 + 模糊），箭头用同一条时间线旋转，
- * 头部点击不挂水波纹 —— 这里只是「展开详情」，不是按钮。
+ * 展开内容交给 [CardExpand]（全站统一的高度 spring + 淡入 + 模糊），箭头沿同一时间线旋转，
+ * 头部点击不挂水波纹，因为这里只是展开详情而非按钮。
  */
 @Composable
 private fun ThinkingBlock(item: EduChatItem.Thinking) {
     // streaming 中即使还没有字也要显示（否则用户看到的是空白等待）
     if (item.empty && !item.streaming) return
     var expanded by remember(item.atMs) { mutableStateOf(false) }
-    // 是否真的超过一行：只有超了才给箭头与点击，一行就说完的思考不该假装能展开。
-    // 用实测布局判断（hasVisualOverflow），比按字符数估准。
+    // 是否真的超过一行：超了才给箭头与点击，一行就说完的思考不应假装可展开。
+    // 用实测布局（hasVisualOverflow）判断，比按字符数估算准确。
     var overflows by remember(item.atMs) { mutableStateOf(false) }
     val expandable = overflows || expanded
     val chevronRotation by animateFloatAsState(
@@ -1170,8 +1113,7 @@ private fun ThinkingBlock(item: EduChatItem.Thinking) {
             }
         }
         if (item.streaming) {
-            // 思考正文一直在往后追加：只排版最后一段，底对齐裁掉上面旧的内容，
-            // 新写的行不断把旧行顶出去，就是「一直在滚」；文字本身仍然逐字淡入。
+            // 思考正文持续追加：只排版末尾一段并底对齐裁剪，新行把旧行顶出形成滚动；文字仍逐字淡入。
             val windowStart = remember(item.text) { item.text.streamingWindowStart() }
             val window = remember(item.text, windowStart) { item.text.substring(windowStart) }
             Box(
@@ -1304,7 +1246,7 @@ private fun agentRuntimeHint(netCount: Int): String = buildString {
 }
 
 /** 地址归一：省略协议时补 https（教务系统几乎都是 https）。 */
-private fun normalizeEduUrl(raw: String): String? {
+internal fun normalizeEduUrl(raw: String): String? {
     val text = raw.trim()
     if (text.isEmpty()) return null
     val withScheme = if (text.startsWith("http://") || text.startsWith("https://")) text else "https://$text"
@@ -1312,12 +1254,10 @@ private fun normalizeEduUrl(raw: String): String? {
 }
 
 /**
- * 本地适配匹配。
- *
- * 先按「host + path」精确匹配，再退到同 host：同一所学校常有本科 / 研究生两套入口，
- * 精确命中能区分它们；用户只填到域名时也能用同 host 的适配兜住。
+ * 本地适配匹配：先按 host + path 精确匹配，再退到同 host，
+ * 兼容本科/研究生两套入口以及只填域名的情形。
  */
-private fun findLocalSchoolForUrl(rawUrl: String, schools: List<SchoolData>): SchoolData? {
+internal fun findLocalSchoolForUrl(rawUrl: String, schools: List<SchoolData>): SchoolData? {
     val site = normalizedSite(rawUrl) ?: return null
     val host = site.substringBefore('/')
 
@@ -1344,10 +1284,8 @@ private fun normalizedSite(raw: String?): String? {
 }
 
 /**
- * 状态条的计时：**不带小数**（12s / 1:05）。
- *
- * 它每 250ms 刷一次，带小数时最后一位一直在跳，看着像在抽搐；
- * 思考块里那点耗时是一次性的，所以仍用带小数的 [formatDuration]。
+ * 状态条计时：不带小数（12s / 1:05）。每 250ms 刷新一次，带小数会导致末位持续跳动；
+ * 思考块耗时一次性展示，仍用带小数的 [formatDuration]。
  */
 internal fun formatDurationPlain(ms: Long): String {
     val seconds = (ms.coerceAtLeast(0) + 500) / 1000
@@ -1355,7 +1293,7 @@ internal fun formatDurationPlain(ms: Long): String {
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
-/** 12.4s / 1:05 / <0.1s —— 超过一分钟才用分秒；亚百毫秒的读取不要显示成「0.0s」像没跑。 */
+/** 12.4s / 1:05 / <0.1s：超过一分钟才用分秒，亚百毫秒不显示为 0.0s。 */
 internal fun formatDuration(ms: Long): String {
     val safe = ms.coerceAtLeast(0)
     if (safe < 60_000) {

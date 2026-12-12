@@ -58,6 +58,9 @@
         android:theme="@style/Theme.课程表"
         tools:ignore="UnusedAttribute">
 
+        <!-- 允许 release 包用 am profile 采样 / simpleperf 采样，无运行时开销 -->
+        <profileable android:shell="true" />
+
         <!-- 本地 MCP 服务保活（联调验证）：仅监听 127.0.0.1，见 McpForegroundService -->
         <service
             android:name=".mcp.McpForegroundService"
@@ -213,6 +216,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/appwidget_course_reminder_standard" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.CourseReminderSmallWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_course_reminder_small">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_course_reminder_small" />
         </receiver>
 
         <receiver

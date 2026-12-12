@@ -63,6 +63,7 @@ import com.haooz.chedule.ui.utils.schedulePageBackgroundColor
 import com.haooz.chedule.viewmodel.ShiftViewModel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.chedule.ui.components.sheetContentBottomInset
+import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
@@ -72,7 +73,7 @@ import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
 import com.haooz.nexioui.blurbottomsheet.LocalBlurBottomSheetContentExpanded
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.card.PressFeedbackType
-import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
 internal data class ShiftSchedulePageDayRangeKey(
@@ -96,8 +97,6 @@ fun ShiftScheduleScreen(
     isInFreeformWindow: Boolean = false,
     /** 自由形态窗口的标题栏高度（isInFreeformWindow=true 时用于顶距计算）；默认 56.dp */
     titleBarHeight: androidx.compose.ui.unit.Dp = 56.dp,
-    /** 顶栏玻璃采样源；null 时本页不画顶栏 */
-    liquidGlassBackdrop: GlassBackdrop? = null,
     /** 顶栏宿主数据；null 时本页不画顶栏 */
     chrome: SchedulePageChrome? = null,
 ) {
@@ -166,18 +165,18 @@ fun ShiftScheduleScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(wallpaperBackdropColor)
             .then(
                 if (glassLayersEnabled) {
                     Modifier.layerBackdrop(
                         contentBackdrop,
-                        chrome?.contentRecordKey,
-                        chrome?.contentMustRecord,
+                        chrome.contentRecordKey,
+                        chrome.contentMustRecord,
                     )
                 } else {
                     Modifier
                 }
             )
+            .background(wallpaperBackdropColor)
             .onGloballyPositioned { pageRootCoords[0] = it }
     ) {
 
@@ -196,7 +195,11 @@ fun ShiftScheduleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(LocalPageStartPadding.current)
-                .overScrollVertical()
+                // 只让当前页接管材质判据：HorizontalPageSwitch 会预组合邻页，邻页的位置不算数
+                .scrollEdge(
+                    scrollState,
+                    if (page == pageState.currentPage) scheduleScrollBehavior else null,
+                )
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .then(
                     if (scheduleScrollBehavior != null) Modifier.nestedScroll(scheduleScrollBehavior.nestedScrollConnection)
@@ -301,6 +304,7 @@ fun ShiftScheduleScreen(
     } // wallpaper Box
 
 
+    val detailScroll = rememberScrollState()
     val detailContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
@@ -308,11 +312,11 @@ fun ShiftScheduleScreen(
                     if (LocalBlurBottomSheetContentExpanded.current) Modifier.fillMaxHeight()
                     else Modifier,
                 )
-                .overScrollVertical()
+                .scrollEdge(detailScroll)
                 .scrollEndHaptic(
                     hapticFeedbackType = HapticFeedbackType.TextHandleMove
                 )
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(detailScroll)
                 .sheetContentBottomInset(isTablet),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -327,7 +331,7 @@ fun ShiftScheduleScreen(
                     pressFeedbackType = PressFeedbackType.None,
                     showIndication = true,
                     colors = CardDefaults.defaultColors(
-                        color = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF303030) else Color(0xFFFFFFFF),
+                        color = overlayCardColor(),
                         contentColor = NexioTheme.colorScheme.onSurface
                     )
                 ) {
@@ -358,7 +362,10 @@ fun ShiftScheduleScreen(
     chrome?.let { c ->
         PageLockedTopBarTheme(c.forcedDarkTheme) {
             Box(Modifier.then(
-                if (glassLayersEnabled && topBarLayerWanted) Modifier.layerBackdrop(topBarBackdrop) else Modifier
+                // 门控已保证只在「更多」菜单展开期间挂层，菜单本体逐帧在动
+                if (glassLayersEnabled && topBarLayerWanted) {
+                    Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
+                } else Modifier
             )) {
             ScheduleTopBar(
                 visible = true,
@@ -374,7 +381,6 @@ fun ShiftScheduleScreen(
                 onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                 onJumpWeek = c.onJumpWeek,
                 onEnterCustomize = c.onEnterCustomize,
-                onCourseManage = c.onCourseManage,
                 isTablet = isTablet,
                 isShiftMode = c.isShiftMode,
                 liquidGlassBackdrop = chromeBackdrop,
@@ -412,13 +418,17 @@ fun ShiftScheduleScreen(
                     enabled = menu.enabled,
                     scheduleMoreNative = menu.native,
                     todayMoreNative = true,
-                    onJumpWeek = c.onJumpWeek,
                     onCourseManage = c.onCourseManage,
                     onEnterCustomize = c.onEnterCustomize,
-                    onJumpToDate = {},
                 )
             }
         }
+    }
+
+    // 详情列表只由点开的课程与配色决定
+    val detailRecordKey = remember(detailCourses, isDark) { listOf(detailCourses, isDark) }
+    val detailMustRecord: () -> Boolean = remember(detailScroll) {
+        { detailScroll.isScrollInProgress }
     }
 
     if (isTablet) {
@@ -436,6 +446,8 @@ fun ShiftScheduleScreen(
             title = SwitchStr.scheduleDetail(),
             dimBackground = true,
             onDismissRequest = { showDetail = false },
+            contentRecordKey = detailRecordKey,
+            contentMustRecord = detailMustRecord,
             content = detailContent
         )
     }

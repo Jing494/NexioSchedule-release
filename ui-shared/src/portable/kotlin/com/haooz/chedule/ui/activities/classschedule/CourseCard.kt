@@ -7,14 +7,19 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -29,8 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.compositeOver
@@ -45,11 +53,11 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -62,12 +70,18 @@ import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.rememberScheduleRevealState
 import com.haooz.chedule.ui.components.softGlassBackdrop
-import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.theme.CourseColors
 import com.haooz.chedule.ui.theme.courseCardTextColor
 import com.haooz.chedule.ui.theme.rememberCourseColors
 import com.haooz.chedule.ui.theme.scheduleAccentColor
+import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.chedule.ui.utils.courseCardCapture
 import com.haooz.chedule.ui.utils.courseCardNoneTierBacking
 import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.chedule.ui.utils.rememberCourseCardCapture
+import com.haooz.nexioui.material.LocalMaterialNoneEnabled
+import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousCapsule
@@ -78,20 +92,14 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.haooz.nexioui.material.LocalMaterialNoneEnabled
-import com.haooz.nexioui.theme.NexioTheme
+
+// ── 公共类型与 CompositionLocal ─────────────────────────────────────────────
 
 /** 落地冲击波：中心坐标 + token，触发周围课程卡涟漪。 */
 data class LandRippleSpec(
     val center: Offset = Offset.Zero,
     val token: Int = 0,
 )
-
-/** 课程卡动画量惰性持有：静止卡永不实例化。 */
-private class CardAnims {
-    val sinkScale by lazy { Animatable(1f) }
-    val rippleScale by lazy { Animatable(1f) }
-}
 
 val LocalLandRipple = compositionLocalOf { LandRippleSpec() }
 
@@ -109,14 +117,43 @@ val EmptyOngoingCourseIds = OngoingCourseIdsState()
 /** 当前正在上课的课程 id；无计时器的宿主默认不高亮。 */
 val LocalOngoingCourseIds = compositionLocalOf { DefaultOngoingCourseIds }
 
-/** 描边画在卡片外沿，内缘贴卡片边界。 */
+// ── 常量 ────────────────────────────────────────────────────────────────────
+
+/** 正在上课描边线宽；画在卡片外沿，内缘贴卡片边界。 */
 private val OngoingOutlineWidth = 2.dp
+
+/** 日程卡左边缘实色竖条宽度（dp）。 */
+private const val CardBarWidthDp = 3f
+
+/** 轻点后保持按压姿位的兜底时长：浮层正常几十毫秒内接手，超时视为展开被打断。 */
+private const val PressHoldFallbackMs = 600L
+
+/** 卡片文字区左右内边距。 */
+private val ContentPaddingH = 4.dp
+
+/** 卡片文字区上下内边距。 */
+private val ContentPaddingV = 6.dp
+
+/** 课名与地点/教师行之间的间距。 */
+private val ContentInfoGap = 2.dp
+
+/** 文字区与时间胶囊之间的间隙：胶囊已占掉边缘间距，这里只留一点呼吸。 */
+private val CapsuleTextGap = 2.dp
+
+/** 卡面内角标/胶囊到卡片边缘的边距（手机 / 平板）。 */
+private val CardEdgePaddingPhone = 4.dp
+private val CardEdgePaddingTablet = 5.dp
+
+private fun cardEdgePadding(isTablet: Boolean) =
+    if (isTablet) CardEdgePaddingTablet else CardEdgePaddingPhone
+
+// ── 课程卡 ──────────────────────────────────────────────────────────────────
 
 /**
  * 课表课程卡。
  *
- * 两条渲染路径由采样源决定：有玻璃采样源时走「白/黑垫底 + 课程色 + 柔光玻璃」，
- * 否则退回纯色表面。无材质档不挂任何玻璃节点。
+ * 渲染路径由采样源决定：有玻璃采样源时走「垫底纯色 + 柔光玻璃 + 表面色」分层表面，
+ * 否则退回纯色表面；无材质档不挂任何玻璃节点。
  */
 @Composable
 fun CourseCard(
@@ -126,9 +163,11 @@ fun CourseCard(
     isCourseCancelled: Boolean = false,
     isWorkSwap: Boolean = false,
     hasMultipleCourses: Boolean = false,
+    /** 本周同格课程数：>=2 表示真冲突，右下角圆点换成数字。 */
+    conflictCourseCount: Int = 0,
     softGlassSurface: SoftGlassSurface? = null,
     /**
-     * 实时录制版采样源（浮层用）：采样它下面此刻画了什么，才能把课程卡一起录进来。
+     * 实时录制版采样源（浮层用）：采样其下方此刻的绘制内容。
      * 与 [glassStyle] 配对使用，两个都非空才生效；[softGlassSurface] 优先。
      */
     glassBackdrop: GlassBackdrop? = null,
@@ -136,49 +175,63 @@ fun CourseCard(
     cardAlpha: Float = 0.12f,
     /** 有壁纸时白/黑底不透明度（卡片不透明度）。 */
     cardSurfaceAlpha: Float = 0.34f,
-    /** 垫在卡片最底部的纯色；null = 不垫（网格里的卡片走默认）。 */
+    /** 垫在卡片最底部的纯色；null = 不垫。 */
     solidBackingColor: Color? = null,
     cardHeightPerSection: Float = 54f,
-    /** 自定义时间课显式指定高度；null 时按节次数算。 */
+    /** 自定义时间课显式指定高度；null 时按节次数计算。 */
     customCardHeightDp: Float? = null,
     cardCornerRadius: Float = 10f,
     isTablet: Boolean = false,
     cardContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
     cardTextColor: CardTextColor = CardTextColor.COLORFUL,
     cardTextScale: Float = 1f,
+    /** 覆盖课程色（无课程色板的日程卡用）；null = 按课程自身颜色/主题派生。 */
+    tintOverride: Color? = null,
+    /** 卡片左内缘实色竖条颜色；null = 不画。用卡色本身，不叠 alpha。 */
+    leftBarColor: Color? = null,
+    /**
+     * 时间轴视图传卡片真实起止分钟：非 null 时顶部/底部时间角标始终显示。
+     * null 时只有自定义时间课显示自己的起止时间。
+     */
+    timeStartMinute: Int? = null,
+    timeEndMinute: Int? = null,
+    /** 顶部/底部时间胶囊字号；课表页 8sp，今日页时间轴 9sp。 */
+    timeCapsuleFontSizeSp: Float = 8f,
     showClassroom: Boolean = true,
     showTeacher: Boolean = true,
     isDragging: Boolean = false,
-    /** 长按后是否允许接着拖动调课；自定义时间课无处可落，传 false。 */
+    /** 长按后是否允许拖动调课；自定义时间课无处可落，传 false。 */
     dragEnabled: Boolean = true,
     disablePadding: Boolean = false,
     isDark: Boolean = isAppDarkTheme(),
-    // 非 state：滑动中坐标每帧变，读取不触发重组
+    /** 非 state：滑动中坐标每帧变化，读取不触发重组。 */
     touchState: ScheduleTouchState? = null,
-    onClick: () -> Unit,
+    onClick: (anchor: Rect) -> Unit,
     onLongPressStart: (cardLeft: Float, cardTop: Float, width: Float, height: Float) -> Unit = { _, _, _, _ -> },
+    /** 本卡在本视图里的绘制序（0 = 最底），仅用于截图注册表还原遮挡关系。 */
+    sourceOrder: Int = -1,
+    /** 截图来源：课表页 Schedule，今日页复用传 Today，避免跨来源抓错快照。 */
+    captureSource: CourseCardSource = CourseCardSource.Schedule,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val capture = rememberCourseCardCapture(course.id, captureSource, sourceOrder)
     val sectionCount = course.endSection - course.startSection + 1
     val cardHeight = (customCardHeightDp ?: (sectionCount * cardHeightPerSection)).dp
     val glassSourceReady = softGlassSurface != null || (glassBackdrop != null && glassStyle != null)
     val materialsEnabled = !LocalMaterialNoneEnabled.current
-    // 有玻璃采样源才走分层表面；无材质档由宿主/兜底垫色处理，不能并进来
     val layeredSurface = glassSourceReady
     val cornerRadius = if (isTablet) cardCornerRadius * 1.3f else cardCornerRadius
-    val localDensity = LocalDensity.current
-    // 滚动/翻页信号：让玻璃的采样原点按帧跟手
     val glassRedraw = LocalGlassRedrawSignal.current
 
-    // 缩放 / 涟漪两个动画量惰性持有，静止卡不建
     val anims = remember { CardAnims() }
     var rippleAnimating by remember { mutableStateOf(false) }
     val cardBoundsPx = remember { FloatArray(4) }
-    // 只缓存布局坐标，root 位置按需现算
     val cardCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // 静止位姿挂在变换层外侧，不含按压/涟漪缩放：展开起点、长按锚点、截图矩形都用它
+    val restCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val refreshCardBounds = {
-        val coords = cardCoords[0]
+        val coords = restCoords[0] ?: cardCoords[0]
         if (coords != null && coords.isAttached) {
             val center = coords.localToRoot(Offset(coords.size.width / 2f, coords.size.height / 2f))
             cardBoundsPx[0] = center.x
@@ -191,7 +244,7 @@ fun CourseCard(
     var sinkPressed by remember { mutableStateOf(false) }
     var sinkActive by remember { mutableStateOf(false) }
     LaunchedEffect(sinkPressed) {
-        // 首帧是非按压态，直接收摊：否则每张卡会白跑一次 spring + 两次重组
+        // 初始帧即静止态，跳过空动画
         if (!sinkPressed && !sinkActive) return@LaunchedEffect
         sinkActive = true
         anims.sinkScale.animateTo(
@@ -199,6 +252,14 @@ fun CourseCard(
             animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
         )
         if (!sinkPressed) sinkActive = false
+    }
+    // 卡片被浮层藏起来时复位按压：此刻不可见，不会有视觉跳变
+    LaunchedEffect(isDragging) {
+        if (isDragging) {
+            sinkPressed = false
+            sinkActive = false
+            anims.sinkScale.snapTo(1f)
+        }
     }
 
     val landRipple = LocalLandRipple.current
@@ -211,6 +272,7 @@ fun CourseCard(
             val cx = cardBoundsPx[0]
             val cy = cardBoundsPx[1]
             if (cx == 0f && cy == 0f) return@LaunchedEffect
+            // 距冲击中心越远起跳越晚，形成扩散波
             val distance = hypot(cx - landRipple.center.x, cy - landRipple.center.y)
             val delayMs = if (distance < 90f) 0L else ((distance - 90f) * 0.3f).toLong().coerceAtMost(400L)
             if (delayMs > 0) delay(delayMs.milliseconds)
@@ -224,16 +286,22 @@ fun CourseCard(
         }
     }
 
-    // 玻璃底自带壁纸色会把课程色压淡，有玻璃时把着色放大一档
-    val effectiveAlpha = (if (glassSourceReady) cardAlpha * 1.3f else cardAlpha).coerceIn(0f, 1f)
-    val courseColors = rememberCourseColors(course, isDark)
+    val baseCourseColors = rememberCourseColors(course, isDark)
+    // 只覆盖课程色层，文字色仍走同一套对比度推导
+    val courseColors = if (tintOverride == null) {
+        baseCourseColors
+    } else {
+        remember(tintOverride, baseCourseColors) {
+            CourseColors(tintOverride, baseCourseColors.onTint)
+        }
+    }
 
-    // 只订阅「本卡是否正在上课」，30 秒节拍换集合时其余卡完全 skip
+    // 只订阅「本卡是否正在上课」，集合更新时其余卡完全 skip
     val ongoingIdsState = LocalOngoingCourseIds.current
     val isOngoing by remember(course.id, ongoingIdsState) {
         derivedStateOf { course.id in ongoingIdsState.ids }
     }
-    val ongoingReveal = rememberScheduleRevealState(isOngoing)
+    val ongoingReveal = rememberScheduleRevealState(isOngoing && !isDragging)
     val outlineCache = remember { OutlineCache() }
     val outlineCornerRadius = cornerRadius.dp + OngoingOutlineWidth / 2f
     val accentColor = scheduleAccentColor()
@@ -254,45 +322,24 @@ fun CourseCard(
         Modifier
     }
 
+    val cardSurface = rememberCourseCardSurface(
+        courseTint = courseColors.tint,
+        isCurrentWeek = isCurrentWeek,
+        isHoliday = isHoliday,
+        isCourseCancelled = isCourseCancelled,
+        cardAlpha = cardAlpha,
+        cardSurfaceAlpha = cardSurfaceAlpha,
+        solidBackingColor = solidBackingColor,
+        glassSourceReady = glassSourceReady,
+        materialsEnabled = materialsEnabled,
+        isDark = isDark,
+    )
+    val cardColor = cardSurface.tint
+    val cardBacking = cardSurface.backing
+    val monetCardBackground = cardSurface.color
     val useMonet = NexioTheme.isDynamicColor
     val inactiveColor =
         if (useMonet) NexioTheme.colorScheme.onSurfaceVariantActions else Color(0xFF9E9E9E)
-    val cardColor = remember(
-        courseColors.tint,
-        inactiveColor,
-        isCurrentWeek,
-        isHoliday,
-        isCourseCancelled,
-        effectiveAlpha,
-    ) {
-        if (isCurrentWeek && !isHoliday && !isCourseCancelled) {
-            courseColors.tint.copy(alpha = effectiveAlpha)
-        } else {
-            inactiveColor.copy(alpha = effectiveAlpha * 0.7f)
-        }
-    }
-    val themeBackground = NexioTheme.colorScheme.background
-    // 无壁纸时由宿主给页底色；无材质档有壁纸时自己补同值的一层
-    val cardBacking = solidBackingColor
-        ?: if (!materialsEnabled) courseCardNoneTierBacking(isDark) else null
-    val monetCardBackground = remember(
-        cardColor,
-        cardBacking,
-        themeBackground,
-        glassSourceReady,
-        cardSurfaceAlpha,
-        isDark,
-    ) {
-        val backing = cardBacking?.compositeOver(themeBackground) ?: themeBackground
-        val surface = cardColor.compositeOver(backing)
-        if (glassSourceReady) {
-            (if (isDark) Color.Black else Color.White)
-                .copy(alpha = cardSurfaceAlpha.coerceIn(0f, 1f))
-                .compositeOver(surface)
-        } else {
-            surface
-        }
-    }
     val textColor = remember(
         courseColors,
         useMonet,
@@ -313,7 +360,7 @@ fun CourseCard(
             isCurrentWeek = isCurrentWeek,
             isHoliday = isHoliday,
             isCourseCancelled = isCourseCancelled,
-            // 无材质档没有模糊，必须 false，否则字被提亮后落在近白底上几乎看不见
+            // 无材质档没有模糊，提亮的文字会落在近白底上，必须按无模糊推导
             hasBlur = glassSourceReady,
             isDark = isDark,
             cardTextColor = cardTextColor,
@@ -321,7 +368,7 @@ fun CourseCard(
     }
 
     val cardShape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius.dp) }
-    // 静止卡不挂变换层：几十张×两页的合成层是滑动 draw 热点
+    // 静止卡不挂合成层：大量卡片的常驻 graphicsLayer 是滑动 draw 热点
     val needTransformLayer = sinkPressed || sinkActive || isDragging || rippleAnimating
     val transformModifier = if (needTransformLayer) {
         Modifier.graphicsLayer {
@@ -340,26 +387,20 @@ fun CourseCard(
         .then(
             if (disablePadding) Modifier else Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
         )
-        // 描边挂在变换层内侧，缩放/alpha 一起跟随
+        .onGloballyPositioned { restCoords[0] = it }
+        // 描边在变换层内侧，随缩放/alpha 一起变换
         .then(transformModifier)
         .then(ongoingOutlineModifier)
-        // 只存坐标：布局期不再逐卡 localToRoot，消费点自己 refreshCardBounds
+        // 布局期只存坐标，root 位置由消费点按需 refreshCardBounds
         .onGloballyPositioned { cardCoords[0] = it }
+        .courseCardCapture(capture, restCoords)
 
     val surfaceModifier = if (layeredSurface) {
         layeringSurfaceModifier(
             baseModifier = baseModifier,
             cardShape = cardShape,
             solidBackingColor = solidBackingColor,
-            surfaceColor = remember(cardColor, cardSurfaceAlpha, isDark) {
-                val overlayColor = if (isDark) {
-                    Color.Black.copy(alpha = cardSurfaceAlpha.coerceIn(0f, 1f))
-                } else {
-                    Color.White.copy(alpha = cardSurfaceAlpha.coerceIn(0f, 1f))
-                }
-                // 白/黑底 + 课程色压成一次 drawRect
-                flattenStackedFills(overlayColor, cardColor)
-            },
+            surfaceColor = cardSurface.layerColor,
             glassModifier = rememberGlassModifier(
                 materialsEnabled = materialsEnabled,
                 softGlassSurface = softGlassSurface,
@@ -385,13 +426,23 @@ fun CourseCard(
             course = course,
             touchState = touchState,
             coordinates = cardCoords,
+            restCoordinates = restCoords,
             bounds = cardBoundsPx,
             refreshBounds = refreshCardBounds,
             scope = scope,
             dragEnabled = dragEnabled,
             onSinkChange = { sinkPressed = it },
             onLongPressStart = onLongPressStart,
-            onClick = onClick,
+            // 报告含按压缩放的真实位姿，浮层首帧照此绘制；按压保持到浮层接手，超时兜底
+            onClick = { anchor ->
+                val pressScale = anims.sinkScale.value * anims.rippleScale.value
+                scope.launch {
+                    delay(PressHoldFallbackMs)
+                    sinkPressed = false
+                    anims.sinkScale.snapTo(1f)
+                }
+                onClick(anchor.scaledAboutCenter(pressScale))
+            },
         ),
         contentAlignment = Alignment.Center,
     ) {
@@ -400,23 +451,39 @@ fun CourseCard(
                 course = course,
                 textColor = textColor,
                 hasMultipleCourses = hasMultipleCourses,
+                conflictCourseCount = conflictCourseCount,
                 isTablet = isTablet,
                 cardContentAlignment = cardContentAlignment,
-                cardHeightDp = cardHeight.value,
-                cardHeightPerSection = cardHeightPerSection,
                 isHoliday = isHoliday,
                 isWorkSwap = isWorkSwap,
                 isCurrentWeek = isCurrentWeek,
                 showClassroom = showClassroom,
                 showTeacher = showTeacher,
                 cardTextScale = cardTextScale,
+                timeStartMinute = timeStartMinute,
+                timeEndMinute = timeEndMinute,
+                timeCapsuleFontSizeSp = timeCapsuleFontSizeSp,
                 isDark = isDark,
                 isCourseCancelled = isCourseCancelled,
                 courseTint = courseColors.tint,
             )
         }
+        // 实色竖条：按卡片形状裁剪后紧贴左边缘通到底，溢出被圆角裁掉
+        if (leftBarColor != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(cardShape)
+                    .drawBehind {
+                        drawRect(
+                            color = leftBarColor,
+                            size = Size(CardBarWidthDp.dp.toPx(), size.height),
+                        )
+                    },
+            )
+        }
         if (layeredSurface) {
-            // 内容单独成层：采样节点每帧失效会触发整页 draw pass
+            // 内容单独成合成层，与玻璃采样节点的每帧失效隔离
             Box(modifier = Modifier.matchParentSize().graphicsLayer { }) {
                 this.cardContent()
             }
@@ -426,8 +493,86 @@ fun CourseCard(
     }
 }
 
+/** 按压/涟漪动画量惰性持有：静止卡不实例化。 */
+private class CardAnims {
+    val sinkScale by lazy { Animatable(1f) }
+    val rippleScale by lazy { Animatable(1f) }
+}
+
+// ── 卡面配色与玻璃表面 ──────────────────────────────────────────────────────
+
+/** 卡面配色结果：[tint] 课程色层，[color] 压平后的最终卡面，[backing] 垫底。 */
+internal class CourseCardSurfaceColors(
+    /** 课程色层（带 alpha）。 */
+    val tint: Color,
+    /** 压平后的最终卡面（不透明）：供文字对比度推导与无玻璃档纯色卡使用。 */
+    val color: Color,
+    /** 叠在玻璃之上的表面色，保留 alpha，否则会盖死玻璃。 */
+    val layerColor: Color,
+    val backing: Color?,
+)
+
+/**
+ * 卡面配色：本周用课程色，非本周/停课/调休用灰；有玻璃时再叠一层表面色。
+ * 网格卡、长按浮层、展开卡共用，保证展开前后颜色一致。
+ */
+@Composable
+internal fun rememberCourseCardSurface(
+    courseTint: Color,
+    isCurrentWeek: Boolean,
+    isHoliday: Boolean,
+    isCourseCancelled: Boolean,
+    cardAlpha: Float,
+    cardSurfaceAlpha: Float,
+    solidBackingColor: Color?,
+    glassSourceReady: Boolean,
+    materialsEnabled: Boolean,
+    isDark: Boolean,
+): CourseCardSurfaceColors {
+    // 玻璃底自带壁纸色会压淡课程色，有玻璃时着色放大一档
+    val effectiveAlpha = (if (glassSourceReady) cardAlpha * 1.3f else cardAlpha).coerceIn(0f, 1f)
+    val useMonet = NexioTheme.isDynamicColor
+    val inactiveColor =
+        if (useMonet) NexioTheme.colorScheme.onSurfaceVariantActions else Color(0xFF9E9E9E)
+    val tint = remember(
+        courseTint,
+        inactiveColor,
+        isCurrentWeek,
+        isHoliday,
+        isCourseCancelled,
+        effectiveAlpha,
+    ) {
+        if (isCurrentWeek && !isHoliday && !isCourseCancelled) {
+            courseTint.copy(alpha = effectiveAlpha)
+        } else {
+            inactiveColor.copy(alpha = effectiveAlpha * 0.7f)
+        }
+    }
+    val themeBackground = NexioTheme.colorScheme.background
+    // 无壁纸时由宿主给页底色；无材质档有壁纸时自己补同值的一层
+    val backing = solidBackingColor
+        ?: if (!materialsEnabled) courseCardNoneTierBacking(isDark) else null
+    val overlayColor = (if (isDark) Color.Black else Color.White)
+        .copy(alpha = cardSurfaceAlpha.coerceIn(0f, 1f))
+    val color = remember(tint, backing, themeBackground, glassSourceReady, overlayColor) {
+        val base = backing?.compositeOver(themeBackground) ?: themeBackground
+        val surface = tint.compositeOver(base)
+        if (glassSourceReady) overlayColor.compositeOver(surface) else surface
+    }
+    // 玻璃之上的表面色须与网格卡逐位一致：保留 alpha，把两层压成一层
+    val layerColor = remember(overlayColor, tint, glassSourceReady) {
+        if (glassSourceReady) flattenStackedFills(overlayColor, tint) else tint
+    }
+    return CourseCardSurfaceColors(
+        tint = tint,
+        color = color,
+        layerColor = layerColor,
+        backing = backing,
+    )
+}
+
 /** 分层表面：垫底纯色 → 柔光玻璃 → 表面色，顺序不可对调。 */
-private fun layeringSurfaceModifier(
+internal fun layeringSurfaceModifier(
     baseModifier: Modifier,
     cardShape: ContinuousRoundedRectangle,
     solidBackingColor: Color?,
@@ -441,11 +586,11 @@ private fun layeringSurfaceModifier(
     .background(surfaceColor, cardShape)
 
 /**
- * 柔光玻璃 modifier：静态壁纸采样优先，其次浮层用的实时录制层。
+ * 柔光玻璃 modifier：实时录制采样优先（浮层需要采到当前画面），其次静态壁纸采样。
  * 无材质档或没有采样源时返回 null，调用方退回纯色。
  */
 @Composable
-private fun rememberGlassModifier(
+internal fun rememberGlassModifier(
     materialsEnabled: Boolean,
     softGlassSurface: SoftGlassSurface?,
     glassBackdrop: GlassBackdrop?,
@@ -454,17 +599,30 @@ private fun rememberGlassModifier(
     cornerRadius: Float,
     coords: Array<LayoutCoordinates?>,
     redraw: () -> Unit,
+    /** 绝对模糊 sigma(px)；null 用样式默认值。 */
+    blurSigmaPxOverride: Float? = null,
 ): Modifier? {
     if (!materialsEnabled) return null
     val density = LocalDensity.current
     val radiusPx = with(density) { cornerRadius.dp.toPx() }
 
-    val staticModifier = remember(softGlassSurface, radiusPx, density, redraw) {
+    if (glassBackdrop != null && glassStyle != null) {
+        return Modifier.softGlassBackdrop(
+            backdrop = glassBackdrop,
+            shape = cardShape,
+            style = glassStyle,
+            radiusPx = radiusPx,
+            redraw = redraw,
+            blurSigmaPx = blurSigmaPxOverride ?: glassStyle.smallBlurRadius,
+        )
+    }
+
+    return remember(softGlassSurface, radiusPx, density, redraw) {
         softGlassSurface?.modifier(
             density = density,
             radiusPx = radiusPx,
             redraw = redraw,
-            // 位图已与屏幕对齐，采样坐标就是窗口坐标
+            // 位图已与屏幕对齐，采样坐标即窗口坐标
             origin = {
                 val layout = coords[0]
                 if (layout != null && layout.isAttached) {
@@ -475,34 +633,43 @@ private fun rememberGlassModifier(
             },
         )
     }
-    if (staticModifier != null || glassBackdrop == null || glassStyle == null) return staticModifier
-    // 浮层走实时录制：采样它下面的真实像素，课程卡才能透过玻璃露出来
-    return Modifier.softGlassBackdrop(
-        backdrop = glassBackdrop,
-        shape = cardShape,
-        style = glassStyle,
-        radiusPx = radiusPx,
-        redraw = redraw,
-        blurSigmaPx = glassStyle.smallBlurRadius,
+}
+
+/** 把「底层纯色 + 顶层纯色」的两次 SrcOver 叠加压成一次绘制。 */
+internal fun flattenStackedFills(bottom: Color, top: Color): Color {
+    val bottomAlpha = bottom.alpha
+    val topAlpha = top.alpha
+    val alpha = 1f - (1f - bottomAlpha) * (1f - topAlpha)
+    if (alpha <= 0f) return Color.Transparent
+    val bottomWeight = bottomAlpha * (1f - topAlpha) / alpha
+    val topWeight = topAlpha / alpha
+    return Color(
+        red = bottom.red * bottomWeight + top.red * topWeight,
+        green = bottom.green * bottomWeight + top.green * topWeight,
+        blue = bottom.blue * bottomWeight + top.blue * topWeight,
+        alpha = alpha,
     )
 }
 
+// ── 手势 ────────────────────────────────────────────────────────────────────
+
 /**
  * 课程卡手势：只判定轻点/长按，并把长按后的指针登记给页面级 tracker。
- *
- * 不消费按下事件，避免挡住页内滚动；真拖起来后的位移由 tracker 接管。
+ * 不消费按下事件，避免挡住页内滚动；拖动位移由 tracker 接管。
  */
 private fun Modifier.courseCardGesture(
     course: Course,
     touchState: ScheduleTouchState?,
     coordinates: Array<LayoutCoordinates?>,
+    /** 静止位姿坐标（变换层外侧）：轻点展开的起点。 */
+    restCoordinates: Array<LayoutCoordinates?>,
     bounds: FloatArray,
     refreshBounds: () -> Unit,
     scope: CoroutineScope,
     dragEnabled: Boolean,
     onSinkChange: (Boolean) -> Unit,
     onLongPressStart: (Float, Float, Float, Float) -> Unit,
-    onClick: () -> Unit,
+    onClick: (Rect) -> Unit,
 ): Modifier = pointerInput(course, dragEnabled) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
@@ -513,7 +680,7 @@ private fun Modifier.courseCardGesture(
         var settled = false
         var tap = false
 
-        // 计时只做一件事：确认长按并把指针交给 tracker
+        // 计时确认长按并把指针交给 tracker
         val timer = scope.launch {
             delay(320.milliseconds)
             if (settled || touchState?.multiTouch == true) return@launch
@@ -539,8 +706,17 @@ private fun Modifier.courseCardGesture(
             }
             if (!settled) {
                 settled = true
-                onSinkChange(false)
-                if (tap && touchState?.multiTouch != true) onClick()
+                if (tap && touchState?.multiTouch != true) {
+                    // 锚点取静止位姿；按压状态由 onClick 调用方保持到浮层接手
+                    val coords = restCoordinates[0] ?: coordinates[0]
+                    val anchor = if (coords != null && coords.isAttached) {
+                        val origin = coords.localToRoot(Offset.Zero)
+                        Rect(origin.x, origin.y, origin.x + coords.size.width, origin.y + coords.size.height)
+                    } else Rect.Zero
+                    onClick(anchor)
+                } else {
+                    onSinkChange(false)
+                }
             }
         } finally {
             timer.cancel()
@@ -548,30 +724,149 @@ private fun Modifier.courseCardGesture(
     }
 }
 
-/** 卡片本地坐标 → root：翻周 / 页内滚动都不会污染位移。 */
+/** 卡片本地坐标 → root：翻周/页内滚动不污染位移。 */
 private fun rootOf(coordinates: Array<LayoutCoordinates?>, local: Offset): Offset {
     val coords = coordinates[0]
     return if (coords != null && coords.isAttached) coords.localToRoot(local) else local
 }
 
+/** 以中心为基准缩放矩形，与 graphicsLayer 绕中心的缩放保持一致。 */
+private fun Rect.scaledAboutCenter(scale: Float): Rect {
+    val s = scale.coerceIn(0.5f, 1.2f)
+    if (abs(s - 1f) < 0.002f) return this
+    val w = width * s
+    val h = height * s
+    return Rect(center.x - w / 2f, center.y - h / 2f, center.x + w / 2f, center.y + h / 2f)
+}
+
+// ── 卡片内容 ────────────────────────────────────────────────────────────────
+
+/** 卡面内容：文字区 + 冲突指示 + 状态角标 + 起止时间胶囊。 */
 @Composable
 private fun BoxScope.CardContent(
     course: Course,
     textColor: Color,
     hasMultipleCourses: Boolean,
+    conflictCourseCount: Int,
     isTablet: Boolean,
     cardContentAlignment: CardContentAlignment,
-    cardHeightDp: Float,
-    cardHeightPerSection: Float,
     isHoliday: Boolean,
     isWorkSwap: Boolean,
     isCurrentWeek: Boolean,
     showClassroom: Boolean,
     showTeacher: Boolean,
     cardTextScale: Float,
+    timeStartMinute: Int?,
+    timeEndMinute: Int?,
+    timeCapsuleFontSizeSp: Float,
     isDark: Boolean,
     isCourseCancelled: Boolean,
     courseTint: Color,
+) {
+    // 自定义时间课用自己的起止时间；时间轴视图给所有卡传真实分钟
+    val hasCustomTime = course.hasValidCustomTime()
+    val topTimeText = if (hasCustomTime) {
+        course.customStartTime
+    } else {
+        timeStartMinute?.let(::minuteText)
+    }
+    val bottomTimeText = if (hasCustomTime) {
+        // 跨午夜标注「次日」，避免两个角标被误读为两节课
+        if (course.crossesMidnightCustomTime()) {
+            SchedStr.nextDayTime(course.customEndTime ?: "")
+        } else {
+            course.customEndTime
+        }
+    } else {
+        timeEndMinute?.let(::minuteText)
+    }
+
+    // 胶囊占自身矩形高度，文字区只拿剩余空间；胶囊只留到卡片边缘的间距，
+    // 与文字的间隙由文字区内边距提供，避免两层留白叠加
+    val topCapsule = topTimeText?.takeIf { it.isNotBlank() }
+    val bottomCapsule = bottomTimeText?.takeIf { it.isNotBlank() }
+
+    Column(modifier = Modifier.matchParentSize()) {
+        if (topCapsule != null) {
+            TimeCapsule(
+                text = topCapsule,
+                textColor = textColor,
+                fontSizeSp = timeCapsuleFontSizeSp,
+                isTablet = isTablet,
+                isTopEdge = true,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            CardTextColumn(
+                course = course,
+                textColor = textColor,
+                cardContentAlignment = cardContentAlignment,
+                showClassroom = showClassroom,
+                showTeacher = showTeacher,
+                cardTextScale = cardTextScale,
+                hasTopCapsule = topCapsule != null,
+                hasBottomCapsule = bottomCapsule != null,
+            )
+        }
+        if (bottomCapsule != null) {
+            TimeCapsule(
+                text = bottomCapsule,
+                textColor = textColor,
+                fontSizeSp = timeCapsuleFontSizeSp,
+                isTablet = isTablet,
+                isTopEdge = false,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+
+    ConflictIndicator(
+        conflictCourseCount = conflictCourseCount,
+        hasMultipleCourses = hasMultipleCourses,
+        courseTint = courseTint,
+        textColor = textColor,
+        isDark = isDark,
+        isTablet = isTablet,
+    )
+
+    val badge = resolveCourseCardBadge(
+        isHoliday = isHoliday,
+        isCourseCancelled = isCourseCancelled,
+        isWorkSwap = isWorkSwap,
+        isCurrentWeek = isCurrentWeek,
+    )
+    if (badge != null) {
+        StatusBadge(
+            badge = badge,
+            courseTint = courseTint,
+            textColor = textColor,
+            isDark = isDark,
+            isTablet = isTablet,
+        )
+    }
+}
+
+/**
+ * 文字区：课名 + 地点 + 教师，按可用高度分配行数。
+ *
+ * 可用高度取父布局实测值（已扣除胶囊占位）。课名行数在组合期用 [rememberTextMeasurer]
+ * 同步量出，与真实 Text 同字体、同宽、同 maxLines，首帧即最终排版。
+ */
+@Composable
+private fun BoxScope.CardTextColumn(
+    course: Course,
+    textColor: Color,
+    cardContentAlignment: CardContentAlignment,
+    showClassroom: Boolean,
+    showTeacher: Boolean,
+    cardTextScale: Float,
+    hasTopCapsule: Boolean,
+    hasBottomCapsule: Boolean,
 ) {
     val textScale = cardTextScale.coerceIn(0.5f, 2.0f)
     val infoFontSize = 11.sp * textScale
@@ -582,30 +877,18 @@ private fun BoxScope.CardContent(
     val effectiveShowClassroom = showClassroom && course.classroom.isNotEmpty()
     val effectiveShowTeacher = showTeacher && course.teacher.isNotEmpty()
 
-    // 卡片高度能放下几行就几行
+    // 有胶囊的一侧只留胶囊与文字的间隙
+    val topPad = if (hasTopCapsule) CapsuleTextGap else ContentPaddingV
+    val bottomPad = if (hasBottomCapsule) CapsuleTextGap else ContentPaddingV
+
     val density = LocalDensity.current
-    val availableHeightDp = cardHeightDp - 16f
     val courseNameLineH = with(density) { courseNameLineHeight.toDp().value }
     val infoLineH = with(density) { infoLineHeight.toDp().value }
-    // 课名与地点/教师之间留一点边距，避免几行文字糊成一团（用户反馈）
-    val infoGapDp = 2f
+    val infoGapDp = ContentInfoGap.value
     val infoCount = (if (effectiveShowClassroom) 1 else 0) + (if (effectiveShowTeacher) 1 else 0)
-    val reservedForInfo = infoCount * (infoLineH + infoGapDp)
-    val nameMaxLines =
-        ((availableHeightDp - reservedForInfo) / courseNameLineH).toInt().coerceAtLeast(1)
 
-    // 课名实际占几行决定地点/教师还能换行到几行：剩余高度平分给两者，至少各留一行
-    var nameLineCount by remember(course.name, courseNameFontSize, nameMaxLines) {
-        mutableIntStateOf(1)
-    }
-    val infoMaxLines = if (infoCount == 0) {
-        1
-    } else {
-        val leftover = availableHeightDp -
-            nameLineCount.coerceIn(1, nameMaxLines) * courseNameLineH -
-            infoCount * infoGapDp
-        ((leftover / infoLineH).toInt() / infoCount).coerceAtLeast(1)
-    }
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    val baseTextStyle = LocalTextStyle.current
 
     val textAlign = when (cardContentAlignment) {
         CardContentAlignment.TOP_START,
@@ -619,153 +902,256 @@ private fun BoxScope.CardContent(
     } else {
         Alignment.Start
     }
-    val contentAlignment = when (cardContentAlignment) {
-        CardContentAlignment.TOP_START -> Alignment.TopStart
-        CardContentAlignment.TOP_CENTER -> Alignment.TopCenter
-        CardContentAlignment.CENTER_START -> Alignment.CenterStart
-        CardContentAlignment.CENTER_CENTER -> Alignment.Center
+    // 文字在可用区域内的垂直排布与原对齐一致
+    val verticalArrangement = when (cardContentAlignment) {
+        CardContentAlignment.TOP_START,
+        CardContentAlignment.TOP_CENTER -> Arrangement.Top
+
+        CardContentAlignment.CENTER_START,
+        CardContentAlignment.CENTER_CENTER -> Arrangement.Center
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .align(contentAlignment)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        horizontalAlignment = horizontalAlignment,
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Text(
-            text = course.name,
-            fontSize = courseNameFontSize,
-            lineHeight = courseNameLineHeight,
-            fontWeight = FontWeight.Bold,
-            color = textColor,
-            textAlign = textAlign,
-            maxLines = nameMaxLines,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { nameLineCount = it.lineCount },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (effectiveShowClassroom) {
-            Spacer(Modifier.height(infoGapDp.dp))
-            Text(
-                text = "@${course.classroom}",
-                fontSize = infoFontSize,
-                lineHeight = infoLineHeight,
-                color = textColor,
-                textAlign = textAlign,
-                maxLines = infoMaxLines,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        // 可用高度 = 实测高度 - 上下内边距
+        val availableHeightDp = maxHeight.value - (topPad + bottomPad).value
+        // 先给地点/教师各留一行，余量给课名
+        val reservedForInfo = infoCount * (infoLineH + infoGapDp)
+        val nameMaxLines =
+            ((availableHeightDp - reservedForInfo) / courseNameLineH).toInt().coerceAtLeast(1)
+        // 与真实 Text 完全同宽：Box 最大宽减去 Column 左右 padding（按布局同款取整）
+        val textWidthPx = constraints.maxWidth - with(density) { ContentPaddingH.roundToPx() * 2 }
+        val nameLineCount = remember(
+            measurer,
+            course.name,
+            courseNameFontSize,
+            courseNameLineHeight,
+            nameMaxLines,
+            textWidthPx,
+            baseTextStyle,
+        ) {
+            if (textWidthPx <= 0) {
+                1
+            } else {
+                measurer.measure(
+                    text = course.name,
+                    style = baseTextStyle.merge(
+                        fontSize = courseNameFontSize,
+                        lineHeight = courseNameLineHeight,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    constraints = Constraints.fixedWidth(textWidthPx),
+                    maxLines = nameMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                ).lineCount
+            }
         }
-        if (effectiveShowTeacher) {
-            Spacer(Modifier.height(infoGapDp.dp))
+        // 课名实占行数确定后，剩余高度平分给地点/教师，至少各一行
+        val infoMaxLines = if (infoCount == 0) {
+            1
+        } else {
+            val leftover = availableHeightDp -
+                nameLineCount.coerceIn(1, nameMaxLines) * courseNameLineH -
+                infoCount * infoGapDp
+            ((leftover / infoLineH).toInt() / infoCount).coerceAtLeast(1)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = ContentPaddingH,
+                    end = ContentPaddingH,
+                    top = topPad,
+                    bottom = bottomPad,
+                ),
+            verticalArrangement = verticalArrangement,
+            horizontalAlignment = horizontalAlignment,
+        ) {
             Text(
-                text = course.teacher,
-                fontSize = infoFontSize,
-                lineHeight = infoLineHeight,
+                text = course.name,
+                fontSize = courseNameFontSize,
+                lineHeight = courseNameLineHeight,
+                fontWeight = FontWeight.Bold,
                 color = textColor,
                 textAlign = textAlign,
-                maxLines = infoMaxLines,
+                maxLines = nameMaxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (effectiveShowClassroom) {
+                Spacer(Modifier.height(ContentInfoGap))
+                Text(
+                    text = "@${course.classroom}",
+                    fontSize = infoFontSize,
+                    lineHeight = infoLineHeight,
+                    color = textColor,
+                    textAlign = textAlign,
+                    maxLines = infoMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (effectiveShowTeacher) {
+                Spacer(Modifier.height(ContentInfoGap))
+                Text(
+                    text = course.teacher,
+                    fontSize = infoFontSize,
+                    lineHeight = infoLineHeight,
+                    color = textColor,
+                    textAlign = textAlign,
+                    maxLines = infoMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
+}
 
-    if (hasMultipleCourses) {
+/** 右下角冲突指示：同格真冲突显示数量胶囊，仅其他周有课显示纯色圆点。 */
+@Composable
+private fun BoxScope.ConflictIndicator(
+    conflictCourseCount: Int,
+    hasMultipleCourses: Boolean,
+    courseTint: Color,
+    textColor: Color,
+    isDark: Boolean,
+    isTablet: Boolean,
+) {
+    if (conflictCourseCount >= 2) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(if (isTablet) 6.dp else 5.dp)
+                .padding(cardEdgePadding(isTablet))
+                .heightIn(min = 11.dp)
+                .clip(ContinuousCapsule())
+                .background(color = cardBadgeTintBackground(courseTint))
+                .padding(horizontal = 3.5.dp, vertical = 0.5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = conflictCourseCount.toString(),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                color = cardBadgeTintTextColor(textColor, isDark),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    } else if (hasMultipleCourses) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(cardEdgePadding(isTablet))
                 .size(8.dp)
                 .background(color = textColor, shape = ContinuousCapsule())
         )
     }
+}
 
-    val badge = resolveCourseCardBadge(
-        isHoliday = isHoliday,
-        isCourseCancelled = isCourseCancelled,
-        isWorkSwap = isWorkSwap,
-        isCurrentWeek = isCurrentWeek,
-    )
-    if (badge != null) {
-        val badgeBackground = if (badge.usesWorkSwapStyle) {
-            courseTint.copy(alpha = 0.32f)
-        } else {
-            if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.08f)
-        }
-        Text(
-            text = badge.text,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Medium,
-            color = when {
-                badge.usesWorkSwapStyle && NexioTheme.isDynamicColor -> textColor
-                badge.usesWorkSwapStyle -> if (isDark) Color.White.copy(alpha = 0.8f) else Color.White
-                isDark -> Color.White.copy(alpha = 0.4f)
-                else -> Color.Black.copy(alpha = 0.4f)
-            },
+/** 右上角状态角标（休/调）；单字用正圆，多字符语言退回胶囊。 */
+@Composable
+private fun BoxScope.StatusBadge(
+    badge: CourseCardBadge,
+    courseTint: Color,
+    textColor: Color,
+    isDark: Boolean,
+    isTablet: Boolean,
+) {
+    val badgeBackground = if (badge.usesWorkSwapStyle) {
+        cardBadgeTintBackground(courseTint)
+    } else {
+        if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.08f)
+    }
+    val badgeTextColor = when {
+        badge.usesWorkSwapStyle -> cardBadgeTintTextColor(textColor, isDark)
+        isDark -> Color.White.copy(alpha = 0.4f)
+        else -> Color.Black.copy(alpha = 0.4f)
+    }
+
+    if (badge.text.length == 1) {
+        Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(if (isTablet) 6.dp else 5.dp)
-                .clip(ContinuousRoundedRectangle(4.dp))
-                .background(badgeBackground)
-                .padding(horizontal = 2.dp, vertical = 1.dp),
-            maxLines = 1,
-            textAlign = TextAlign.End,
-        )
+                .padding(cardEdgePadding(isTablet))
+                .size(if (isTablet) 15.dp else 14.dp)
+                .clip(ContinuousCapsule())
+                .background(badgeBackground),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = badge.text,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                color = badgeTextColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        return
     }
 
-    if (course.hasValidCustomTime() && cardHeightDp >= 2 * cardHeightPerSection) {
-        Text(
-            text = course.customStartTime ?: "",
-            fontSize = 8.sp,
-            color = textColor,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(if (isTablet) 6.dp else 5.dp)
-                .clip(ContinuousRoundedRectangle(4.dp))
-                .background(textColor.copy(alpha = 0.1f))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            // 跨午夜标注「次日」，否则两个角标看着像两节课
-            text = if (course.crossesMidnightCustomTime()) {
-                SchedStr.nextDayTime(course.customEndTime ?: "")
-            } else {
-                course.customEndTime ?: ""
-            },
-            fontSize = 8.sp,
-            color = textColor,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(if (isTablet) 6.dp else 5.dp)
-                .clip(ContinuousRoundedRectangle(4.dp))
-                .background(textColor.copy(alpha = 0.1f))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/** 把「底下一层纯色 + 上面一层纯色」的两次 SrcOver 叠加压成一次 drawRect。 */
-internal fun flattenStackedFills(bottom: Color, top: Color): Color {
-    val bottomAlpha = bottom.alpha
-    val topAlpha = top.alpha
-    val alpha = 1f - (1f - bottomAlpha) * (1f - topAlpha)
-    if (alpha <= 0f) return Color.Transparent
-    val bottomWeight = bottomAlpha * (1f - topAlpha) / alpha
-    val topWeight = topAlpha / alpha
-    return Color(
-        red = bottom.red * bottomWeight + top.red * topWeight,
-        green = bottom.green * bottomWeight + top.green * topWeight,
-        blue = bottom.blue * bottomWeight + top.blue * topWeight,
-        alpha = alpha,
+    Text(
+        text = badge.text,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Medium,
+        color = badgeTextColor,
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(cardEdgePadding(isTablet))
+            .clip(ContinuousCapsule())
+            .background(badgeBackground)
+            .padding(horizontal = 3.dp, vertical = 1.dp),
+        maxLines = 1,
+        textAlign = TextAlign.End,
     )
 }
+
+/**
+ * 顶部/底部时间胶囊。由调用方放进垂直布局并提供定位 modifier，因此占据真实高度；
+ * 只保留到卡片边缘一侧的间距，与文字的间隙交给文字区内边距。
+ */
+@Composable
+private fun TimeCapsule(
+    text: String,
+    textColor: Color,
+    fontSizeSp: Float,
+    isTablet: Boolean,
+    isTopEdge: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val edge = cardEdgePadding(isTablet)
+    Text(
+        text = text,
+        fontSize = fontSizeSp.sp,
+        // 显式行高：胶囊高度可控，不随平台字体默认行高膨胀
+        lineHeight = (fontSizeSp * 1.2f).sp,
+        color = textColor,
+        modifier = modifier
+            .padding(
+                top = if (isTopEdge) edge else 0.dp,
+                bottom = if (isTopEdge) 0.dp else edge,
+            )
+            .clip(ContinuousRoundedRectangle(4.dp))
+            .background(textColor.copy(alpha = 0.1f))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** 课程色角标底色：课程色压到 32%，不抢正文。 */
+private fun cardBadgeTintBackground(courseTint: Color): Color = courseTint.copy(alpha = 0.32f)
+
+/** 课程色角标文字色：莫奈取卡片正文色，非莫奈一律白（深色略降不透明度）。 */
+@Composable
+private fun cardBadgeTintTextColor(textColor: Color, isDark: Boolean): Color =
+    if (NexioTheme.isDynamicColor) textColor
+    else if (isDark) Color.White.copy(alpha = 0.8f) else Color.White
+
+// ── 正在上课描边 ────────────────────────────────────────────────────────────
 
 /** 超椭圆 outline 构建昂贵：仅尺寸/圆角/布局方向变化时重建。 */
 internal class OutlineCache {
@@ -800,7 +1186,7 @@ private fun ContentDrawScope.drawOngoingOutline(
         cache.layoutDirection = layoutDirection
     }
     drawContent()
-    // 形状没解出来也照常显示卡片内容，只是不描边
+    // 形状未解出时照常显示内容，只是不描边
     cache.outline?.let { outline ->
         translate(left = -half, top = -half) {
             drawOutline(outline = outline, color = color, style = Stroke(strokeWidthPx))

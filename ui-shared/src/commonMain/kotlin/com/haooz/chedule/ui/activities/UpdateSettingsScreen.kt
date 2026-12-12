@@ -1,4 +1,4 @@
-/** 应用更新页面 - Screen（更新能力经 UpdateController 注入） */
+/** 应用更新页，更新能力经 UpdateController 注入。 */
 package com.haooz.chedule.ui.activities
 
 import androidx.compose.animation.core.Animatable
@@ -7,7 +7,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -17,7 +16,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,10 +23,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -37,15 +39,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,13 +78,20 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -96,26 +105,43 @@ import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.getStringOrNull
+import com.haooz.chedule.data.util.isoLocalDateTimeText
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.AboutStr
 import com.haooz.chedule.i18n.ChromeStr
-import com.haooz.chedule.i18n.CommonStr
+import com.haooz.chedule.ui.activities.setting.LocalTabletSettingsPaneChrome
 import com.haooz.chedule.ui.components.DocumentPageScaffold
 import com.haooz.chedule.ui.components.pageTopExtra
+import com.haooz.chedule.ui.components.releaseNotes
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.data.ChangelogEntry
 import com.haooz.chedule.ui.data.changelogData
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
-import com.haooz.nexioui.motion.ArcBendAxis
-import com.haooz.nexioui.motion.ArcBendShape
-import com.haooz.nexioui.motion.arcBend
 import com.haooz.chedule.ui.utils.AppMaterialSettings
-import com.haooz.chedule.ui.utils.HostNavigationState
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.uishared.resources.Res
 import com.haooz.chedule.uishared.resources.about_app_icon
+import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.card.CardDefaults
+import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.ChevronForward
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.motion.ArcBendAxis
+import com.haooz.nexioui.motion.ArcBendShape
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
+import com.haooz.nexioui.motion.arcBend
+import com.haooz.nexioui.scaffold.Scaffold
+import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -134,112 +160,78 @@ import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.number
 import org.jetbrains.compose.resources.painterResource
-import com.haooz.nexioui.button.Button
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.card.CardDefaults
-import androidx.compose.material3.Icon
-import com.haooz.nexioui.progressindicator.LinearProgressIndicator
-import com.haooz.nexioui.scaffold.Scaffold
-import com.haooz.nexioui.button.FlatTextButton
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.extended.ChevronForward
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.topappbar.collapsibleTopInset
-import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.arrowpreference.ArrowPreference
-import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
-import com.haooz.nexioui.overscroll.overScrollVertical
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tanh
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
-/** 版本卡宽高比（宽 / 高）：横向短卡，和设置页里的普通卡片同呼吸，不做海报式竖版。 */
+/** 版本卡宽高比（宽 / 高）。 */
+/**
+ * 本 fork 的发布页。直链解析不到时（Gitee 附件还没传完 / 被删）用它兜底 ——
+ * 应用内的更新源就是这个仓库（见 UpdateChecker 的 GITEE_RELEASES_API），
+ * 包用同一把 keystore 签名，从页面下载后能直接覆盖安装、不丢数据。
+ */
+private const val FORK_RELEASES_URL = "https://gitee.com/jing494/nexio-schedule_fork/releases"
+
 private const val HeroCardAspect = 1.0f
 
-/** 版本卡平板端宽度上限：不做满宽，避免短卡被拉成一条横带。 */
+/** 版本卡在平板端的宽度上限。 */
 private val HeroCardMaxWidth = 440.dp
 
-/** 版本卡圆角（dp）：也是它翻成更新日志页时的起始圆角。 */
+/** 版本卡圆角（dp），也是翻成日志页时的起始圆角。 */
 private const val HeroCardCornerDp = 20f
 
-/**
- * 翻转角：整张卡绕自身横轴翻 180°
- */
+/** 翻转角：整张卡绕自身横轴旋转的角度。 */
 private const val HeroFlipDegrees = 180f
 
-/** 翻转时下潜的深度（相对卡片高度）：带一点明显的下潜惯性再翻上来。 */
+/** 翻转时的下潜深度（相对卡片高度）。 */
 private const val HeroFlipDipRatio = 0.5f
 
-/** 缩放在 0.4 起步、1.0 收尾：这段和翻转的后半程叠在一起，中间没有停顿。 */
+/** 展开缩放的起止比例，与翻转后半程重叠。 */
 private const val HeroGrowStart = 0.4f
 private const val HeroGrowEnd = 1f
 
-/** 展开相位：0.4 之前恒为 0，之后平滑长到 1；翻转仍由总进度本身驱动。 */
+/** 展开相位：起点前恒为 0，之后平滑增长到 1。 */
 private fun heroGrowProgress(p: Float): Float {
     val t = ((p - HeroGrowStart) / (HeroGrowEnd - HeroGrowStart)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
 
-/** 翻到背面后额外增加的高度比例，给更新日志更多空间。 */
-private const val HeroOpenHeightRatio = 0.12f
-
-/** 相机距离（乘以 density 转成像素）：越小透视越猛 */
+/** 相机距离（乘以 density 转成像素），越小透视越强。 */
 private const val HeroFlipCamera = 40f
 
 /**
- * 版本卡 → 日志页的两段弯曲，复用引导页那套通用形变（见 ArcBendShader.kt）。
- * 引导页是绕纵轴（rotationY）左右翻，弯曲按 x 变化；**这里是绕横轴（rotationX）上下翻，
- * 两段都必须传 `ArcBendAxis.Vertical`**，按 y 变化、做横向缩放。
- * 正面卡（flip < 0.5）走 InwardOutward「上内凹 → 下鼓起」，背面日志页（flip > 0.5）
- * 走 RightShrink「下端收缩」。第一段幅度与引导页一致；第二段因为 Vertical 轴分母更小，
- * 补偿后又单独放大，见 HeroChangelogBackCurveBoost，别把两处幅度当成同一个值。
+ * 版本卡 → 日志页的两段弯曲，复用引导页的通用形变。
  */
 
-/** 第一段：正面卡的最大弯曲幅度（相对半轴，无量纲）。 */
+/** 正面卡的最大弯曲幅度（相对半轴）。 */
 private const val HeroChangelogFrontBend = 0.35f
 
-/** 第二段：背面日志页的收缩基准（dp），还要按屏幕宽高比补偿、再乘下方倍数。 */
+/** 背面日志页的收缩基准（dp），还需按屏幕宽高比补偿。 */
 private const val HeroChangelogBackCurveDp = 110f
 
-/**
- * 第二段幅度相对引导页基准的放大倍数。
- * 补偿到 Vertical 轴后基准只把宽度收到约 75%，更新页要明显得多才有「翻过去」的形变感；
- * 真机调这一个常量即可，别去改 shader 曲线。
- */
-private const val HeroChangelogBackCurveBoost = 2.2f
-
-/** 弯曲强度：两端直边、中段最弯，与 U 型下潜共用同一条 sin(πp) 时间线。 */
+/** 弯曲强度：两端为 0、中段最大，与下潜共用同一条 sin(πp) 时间线。 */
 private fun heroFlipCurve(p: Float): Float = sin(PI.toFloat() * p)
 
-/** 开卡动效时长（位移 + 翻转同一段）。 */
-private const val HeroOpenMotionMs = 520
-
-/** 收卡动效时长：回程略快，点外面时手感更利落。 */
-private const val HeroCloseMotionMs = 380
-
-/** 状态胶囊的柔光 shader 缓存键（尺寸与其它玻璃件不同，不能共用 uniform）。 */
+/** 状态胶囊的柔光 shader 缓存键；尺寸与其它玻璃件不同，不能共用 uniform。 */
 private const val HeroPillGlassKey = "NexioSoftGlassLiveHeroPill"
 
-/** 今日日期 `yyyy-MM-dd`（手写零填充；⚠ 与迁移前逐字一致，勿改）。 */
+/** 今日日期，格式 `yyyy-MM-dd`。 */
 private fun todayIsoDate(): String {
     val date = todayLocalDate()
     return date.year.toString().padStart(4, '0') +
-        "-${date.monthNumber.toString().padStart(2, '0')}" +
-        "-${date.dayOfMonth.toString().padStart(2, '0')}"
+        "-${date.month.number.toString().padStart(2, '0')}" +
+        "-${date.day.toString().padStart(2, '0')}"
 }
 
-/**
- * 取版本号的「主.次」两位：`1.7.0` → `1.7`。
- * 解析不出来（如「未知版本」）返回 null，调用方退化成整串小字号显示。
- */
+/** 取版本号的主.次两位；无法解析时返回 null，调用方改用完整版本号。 */
 private fun majorMinorVersion(version: String): String? {
     val parts = version.trim().removePrefix("v").split('.')
     if (parts.size < 2) return null
@@ -252,8 +244,7 @@ private fun majorMinorVersion(version: String): String? {
 /**
  * 版本号去掉前缀与构建号：`1.6.7-1103` / `v1.6.7` → `1.6.7`。
  *
- * 必须带到 patch 位——只按「主.次」匹配的话，1.6.7 和 1.6.8 都会塌成 `1.6`，
- * 点「更新日志」就会拿错版本（比如 1.6.7 的包装机显示 1.6.8 的日志）。
+ * 必须保留 patch 位，否则 1.6.7 与 1.6.8 会共用同一份更新日志。
  */
 private fun versionCore(version: String): String? {
     val core = version.trim().removePrefix("v")
@@ -261,10 +252,7 @@ private fun versionCore(version: String): String? {
     return core.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() || c == '.' } }
 }
 
-/**
- * 当前版本对应的那一条更新日志：先按完整版本号（含 patch）精确匹配，
- * 再退回「主.次」，最后才拿最新一条保底。
- */
+/** 当前版本对应的更新日志：先按完整版本号匹配，再退回「主.次」，最后取最新一条。 */
 private fun changelogFor(version: String): ChangelogEntry? {
     val core = versionCore(version)
     if (core != null) {
@@ -275,54 +263,32 @@ private fun changelogFor(version: String): ChangelogEntry? {
         ?: changelogData.firstOrNull()
 }
 
-/**
- * 带 `v` 前缀的版本号：数字版本（`1.7.0`）补前缀；已经是文字（`未知版本`、`v1.7.0-beta`）就原样返回，
- * 免得降级成「v未知版本」这种别扭写法。
- */
+/** 带 `v` 前缀的版本号；非数字版本原样返回。 */
 private fun displayVersion(version: String): String {
-    // 版本号如果是构建时间戳（2025-11-14T21:37:50+08:00），只留日期部分
+    // 版本号为构建时间戳时只保留日期部分。
     val raw = version.trim().substringBefore('T').trim()
     val first = raw.firstOrNull() ?: return raw
     return if (first.isDigit()) "v$raw" else raw
 }
 
-/**
- * 更新日志卡片翻开期间，顶栏（返回 / 更多）要让位。
- *
- * 卡片浮在页面内容里，而顶栏是 [com.haooz.chedule.ui.components.DocumentPageScaffold]
- * 后画的一层，天然压在卡片之上：不拦的话点击会穿到返回 / 更多上，把整页退掉。
- * 路由层持有本对象，脚手架读 [blocked] 决定是否拦；页面在翻开 / 收起时更新状态。
- */
-class UpdateHeroChromeState {
-    var blocked by mutableStateOf(false)
-
-    /** 点到被拦住的顶栏区域时执行：与点遮罩同义，退出卡片 */
-    var onBlockedTap: (() -> Unit)? = null
-
-    fun dismiss() {
-        onBlockedTap?.invoke()
-    }
-}
-
+@Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun UpdateSettingsScreen(
     scrollBehavior: SharedScrollBehavior? = null,
-    liquidGlassBackdrop: GlassBackdrop? = null,
-    /** 更新能力控制器（Android 注入 `AndroidUpdateController`；桌面/iOS 用 [NoopUpdateController]）。 */
+    /** 更新能力控制器；无平台实现时使用 [NoopUpdateController]。 */
     updateController: UpdateController = NoopUpdateController,
-    /** 从版本卡翻进完整更新日志：把卡片当前矩形与内容交出去，由路由层在同一位置翻成整页 */
+    /** 从版本卡翻进完整更新日志，由路由层在卡片位置展开整页。 */
     onOpenChangelog: (UpdateChangelogOrigin) -> Unit = {},
-    /** 日志页已接管屏幕：列表里的卡留坑不画，避免与翻出去的那张重影 */
+    /** 日志页已接管屏幕：列表卡保留占位但不绘制。 */
     heroHidden: Boolean = false,
-    /** 页面级模糊进度（dp） */
+    /** 页面级模糊进度（dp）。 */
     pageBlur: Animatable<Float, AnimationVector1D>? = null,
-    /** 翻开更新日志时接管顶栏点击；与路由层的脚手架共享同一份状态 */
-    heroChrome: UpdateHeroChromeState = remember { UpdateHeroChromeState() },
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
+    // 浏览器由平台提供（Android/iOS/桌面各一套），commonMain 不碰 Intent
+    val uriHandler = LocalUriHandler.current
     val prefs = remember { AppStorage.store("update_settings") }
-    // 液态玻璃效果的透明下拉颜色
 
     var autoCheckUpdate by remember { mutableStateOf(prefs.getBoolean("auto_check_update", true)) }
     var updateChannel by remember {
@@ -337,13 +303,13 @@ fun UpdateSettingsScreen(
     }
     val effectiveDownloadSource = if (updateChannel == "beta") "gitee" else downloadSource
 
-    // 版本号取自控制器（取不到显示「未知」）
+    // 版本号取自控制器，取不到时显示「未知」。
     val currentVersion = remember { updateController.currentVersion }
 
     var isChecking by remember { mutableStateOf(false) }
     var hasUpdate by remember { mutableStateOf(prefs.getBoolean("has_update", false)) }
     var latestRelease by remember {
-        // KeyValueStore.getString 收非空默认值，取「键可能不存在」的语义要用 getStringOrNull
+        // getString 需要非空默认值；读取可能不存在的键用 getStringOrNull。
         val savedUrl = prefs.getStringOrNull("latest_url")
         val savedApkUrl = prefs.getStringOrNull("latest_apk_url")
         val savedTag = prefs.getStringOrNull("latest_tag")
@@ -358,7 +324,7 @@ fun UpdateSettingsScreen(
                 savedUrl,
                 savedApkUrl ?: "",
                 savedDate ?: "",
-                // 期望值统一存在 update_settings 里，这里按 tag 回读
+                // 校验值统一存在 update_settings 中，按 tag 回读。
                 updateController.rememberedApkSha256(savedTag),
                 updateController.rememberedApkSize(savedTag)
             )
@@ -366,15 +332,19 @@ fun UpdateSettingsScreen(
         )
     }
 
-    var showDownloadDialog by remember { mutableStateOf(false) }
-    var isDownloading by remember { mutableStateOf(false) }
-    /** 缓存里的下载地址不可用，正在回源重新解析 */
-    var isResolvingApk by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableFloatStateOf(0f) }
-    var downloadComplete by remember { mutableStateOf(false) }
-    var isInstalling by remember { mutableStateOf(false) }
-    /** 已下载安装包的句柄（绝对路径；commonMain 无平台文件类型，经 UpdateController 以 String 传递） */
+    /** 已下载安装包的绝对路径；commonMain 无平台文件类型，以 String 传递。 */
     var downloadedFile by remember { mutableStateOf<String?>(null) }
+    /** 安装器已拉起：挡住重复点击。 */
+    var installing by remember { mutableStateOf(false) }
+
+    // 底部悬浮按钮：唯一的状态源。白 → 蓝 → 褪色 → 进度长满 → 蓝，进度本身就长在按钮填充上。
+    var actionStage by remember { mutableStateOf(UpdateActionStage.Check) }
+    /** 蓝层浓度：0 = 白玻璃、1 = 蓝玻璃，「检查中 → 立即更新」整块渐变只动这一个值。 */
+    val actionMix = remember { Animatable(0f) }
+    /** 蓝层从左露出的比例：褪色由 1 收到 0，下载再由 0 涨到 1。 */
+    val actionCover = remember { Animatable(1f) }
+    /** 褪色走完才换成「下载中 x%」，否则倒计时会从 100% 往回跳。 */
+    var downloadFadeDone by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (autoCheckUpdate) {
@@ -389,8 +359,7 @@ fun UpdateSettingsScreen(
                 latestRelease = release
                 isChecking = false
                 prefs.edit {
-                    // KeyValueEditor 的 putXxx 返回 Unit（不像 Android KTX 的 Editor 可链式），
-                    // 因此必须逐条写，不能 .putString(...).putBoolean(...)
+                    // KeyValueEditor 不可链式调用，必须逐条写入。
                     putString("last_check_date", today)
                     putBoolean("has_update", update)
                 }
@@ -429,57 +398,153 @@ fun UpdateSettingsScreen(
 
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
+    // 悬浮按钮自己会避开导航栏，列表底衬同量加高，最后一张卡才不会被压在按钮下面。
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // 版本卡「新版本打开态」：离位 → 浮到屏幕中央翻转出新版本说明。
-    // 更新日志走另一条路：卡片直接在原位翻成日志页（见 UpdateChangelogMorphLayer），不再浮起来。
-    var heroOpen by remember { mutableStateOf(false) }
-    var heroMounted by remember { mutableStateOf(false) }
-    // 落定后才允许点背面按钮：
-    var heroSettled by remember { mutableStateOf(false) }
-    val heroEntry = remember(currentVersion) { changelogFor(currentVersion) }
-    /** 有新版本、拿到了 release、且当前不在检查中，才算「可看新版本日志」 */
-    val heroHasUpdate = hasUpdate && latestRelease != null && !isChecking
-    val heroRectRef = remember { HeroRectRef() }
-    val heroProgress = remember { Animatable(0f) }
-    LaunchedEffect(heroOpen) {
-        if (heroOpen) {
-            heroMounted = true
-            heroSettled = false
-            // ⚠ 必须在这里置位：heroMounted 只在 Scaffold 内容作用域里被读，外层组合不会跟着重组，
-            // 写在 SideEffect 里会一直停留在初值，顶栏拦截就永远不生效。
-            heroChrome.blocked = true
-            // 模糊与翻转并行：模糊套 morph 的口径（16dp / 540ms QuartOut），翻转跟随同一曲线
-            launch {
-                pageBlur?.animateTo(
-                    HostNavigationState.DETAIL_BACKDROP_BLUR_DP,
-                    tween(HeroOpenMotionMs, easing = FastOutSlowInEasing),
-                )
+    /** 检查更新：底部按钮的主操作，成功后按钮变蓝并换成「立即更新」。 */
+    fun checkUpdateNow() {
+        if (actionStage == UpdateActionStage.Checking) return
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+        isChecking = true
+        coroutineScope.launch {
+            val (update, release) = withContext(ioDispatcher) {
+                updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
             }
-            heroProgress.animateTo(1f, tween(HeroOpenMotionMs, easing = FastOutSlowInEasing))
-            heroSettled = true
-        } else if (heroMounted) {
-            heroSettled = false
-            heroChrome.blocked = false
-            launch {
-                pageBlur?.animateTo(0f, tween(HeroCloseMotionMs, easing = FastOutSlowInEasing))
+            hasUpdate = update
+            latestRelease = release
+            isChecking = false
+            actionStage = if (update && release != null) {
+                UpdateActionStage.UpdateAvailable
+            } else {
+                UpdateActionStage.Check
             }
-            heroProgress.animateTo(0f, tween(HeroCloseMotionMs, easing = FastOutSlowInEasing))
-            heroMounted = false
+            prefs.edit {
+                putBoolean("has_update", update)
+                putString("last_check_date", todayIsoDate())
+            }
+            if (update && release != null) {
+                updateController.persistRelease(release)
+                updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
+            } else if (release == null) {
+                showToast(AboutStr.checkUpdateFailedNetwork())
+            } else {
+                showToast(AboutStr.upToDate())
+            }
         }
     }
-    // 点到被拦住的顶栏区域等同点遮罩
-    SideEffect {
-        heroChrome.onBlockedTap = { heroOpen = false }
+
+    /**
+     * 「立即更新」：褪色后进度直接长在按钮填充上，下完转「立即安装」。
+     *
+     * 本地已有一份校验通过的包时直接进安装，不再走网络。
+     */
+    fun startDownloadFromButton() {
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+        val tag = latestRelease?.tagName
+        if (tag.isNullOrBlank()) {
+            showToast(AboutStr.versionInfoNotFound())
+            return
+        }
+        downloadFadeDone = false
+        actionStage = UpdateActionStage.Downloading
+        coroutineScope.launch {
+            val cached = withContext(ioDispatcher) { updateController.hasValidApk(tag) }
+            if (cached) {
+                downloadedFile = updateController.localApkPath(tag)
+                actionCover.animateTo(1f, tween(240, easing = LinearEasing))
+                actionStage = UpdateActionStage.Install
+                return@launch
+            }
+            // 缓存里可能没有下载地址（release 先建、APK 后传），resolveApkUrl 会回源补齐。
+            val apkUrl = withContext(ioDispatcher) {
+                updateController.resolveApkUrl(tag, effectiveDownloadSource, updateChannel)
+            }
+            if (apkUrl.isNullOrBlank()) {
+                // ★ 本 fork：解析不到直链时退化为打开本 fork 的发布页 —— 官方 release 页永远在，
+                // 比只丢一句「获取下载地址失败」有用（真机踩过「两个源都报未找到下载链接」）。
+                runCatching { uriHandler.openUri(FORK_RELEASES_URL) }.onFailure {
+                    showToast(AboutStr.getDownloadUrlFailedSettings(), longDuration = true)
+                }
+                actionStage = UpdateActionStage.UpdateAvailable
+                return@launch
+            }
+            try {
+                val file = updateController.downloadApk(apkUrl, tag) { progress ->
+                    // 回调节奏不匀，用短补间跟随；填充始终等于真实下载比例。
+                    coroutineScope.launch {
+                        actionCover.animateTo(progress.coerceIn(0f, 1f), tween(200, easing = LinearEasing))
+                    }
+                }
+                downloadedFile = file
+                actionCover.animateTo(1f, tween(320, easing = LinearEasing))
+                actionStage = UpdateActionStage.Install
+            } catch (e: Exception) {
+                showToast(AboutStr.downloadFailedN(e.message), longDuration = true)
+                actionStage = UpdateActionStage.UpdateAvailable
+            }
+        }
     }
 
-    // 系统返回先退卡片，而不是把整页退掉
-    NavigationBackHandlerFor(
-        enabled = heroOpen,
-        onBackCompleted = { heroOpen = false },
-        onBackCancelled = {},
-    )
+    /** 「立即安装」：真实态交给系统安装器；演示态只回到起点再走一遍。 */
+    fun installFromButton() {
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+        if (installing) return
+        val file = downloadedFile
+        if (file == null) {
+            showToast(AboutStr.versionInfoNotFound())
+            return
+        }
+        installing = true
+        updateController.installApk(
+            apkPath = file,
+            onInstallingChanged = {},
+            onFinished = {
+                // 静默安装完成或系统安装器已拉起：按钮回到初始态，避免连点重复拉安装器。
+                installing = false
+                downloadedFile = null
+                actionStage = UpdateActionStage.Check
+            },
+        )
+    }
 
-    val scrimColor = ComposeColor.Black.copy(alpha = if (isAppDarkTheme()) 0.34f else 0.16f)
+    // 变蓝只动浓度（整块渐变）；褪色与下载进度动露出比例（右→左收、左→右长满）。
+    LaunchedEffect(actionStage) {
+        when (actionStage) {
+            UpdateActionStage.Check,
+            UpdateActionStage.Checking,
+            -> actionMix.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
+
+            UpdateActionStage.UpdateAvailable -> {
+                actionMix.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+                // 下载失败退回这里时填充要补满，否则按钮停在灰白段。
+                actionCover.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                downloadFadeDone = false
+            }
+
+            UpdateActionStage.Install -> {
+                actionMix.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                actionCover.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+            }
+
+            UpdateActionStage.Downloading -> {
+                // 手快时变蓝可能还没走完，先补齐，避免褪色途中浓度还在爬。
+                launch { actionMix.animateTo(1f, tween(180, easing = LinearEasing)) }
+                actionCover.animateTo(0f, tween(460, easing = FastOutSlowInEasing))
+                // 进度由下载回调推进；这里只负责把填充清零。
+                downloadFadeDone = true
+            }
+        }
+    }
+
+    val heroEntry = remember(currentVersion) { changelogFor(currentVersion) }
+    /** 有新版本、已拿到 release 且不在检查中。 */
+    val heroHasUpdate = hasUpdate && latestRelease != null && !isChecking
+    /** 版本卡矩形：点「更新日志」时交给路由层，从这张卡原位展开整页。 */
+    val heroRectRef = remember { HeroRectRef() }
+    /** 版本卡下面那张日志卡的内容；演示阶段用示例日志，真实态优先解析 release 正文。 */
+    val changelogCard = remember(heroEntry, latestRelease) {
+        changelogCardContent(heroEntry, latestRelease)
+    }
 
     Scaffold(
         topBar = {}
@@ -488,9 +553,25 @@ fun UpdateSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
         ) {
-            val rootHeightPx = constraints.maxHeight.toFloat()
-            // 只糊「页面内容」这一层：浮层卡与遮罩在外层，不会被糊掉；
-            // 标题由脚手架的顶栏自己糊（那边单独挂了一层）
+            // 底部按钮是玻璃，但它也在这一页里：直接拿整页的采样层会把自己上一帧的像素吸进去。
+            // 所以列表单独录一层，按钮在层外采样——层里只有列表，不存在自采样。
+            val actionBackdrop = rememberLayerBackdrop()
+            val actionGlassOn = !AppMaterialSettings.isNoneTier()
+            val listState = rememberLazyListState()
+            // 层里只有日志列表：内容变化只来自滚动与日志本身，静止时重录等于让按钮玻璃空转重画
+            val actionMustRecord: () -> Boolean = remember(listState) {
+                var lastIndex = -1
+                var lastOffset = -1
+                {
+                    val index = listState.firstVisibleItemIndex
+                    val offset = listState.firstVisibleItemScrollOffset
+                    val moved = index != lastIndex || offset != lastOffset
+                    lastIndex = index
+                    lastOffset = offset
+                    moved
+                }
+            }
+            // 只模糊列表这层；日志页形变层与顶栏各自绘制。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -502,352 +583,319 @@ fun UpdateSettingsScreen(
                         } else null
                     }
             ) {
-                val listState = rememberLazyListState()
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .overScrollVertical()
-                        .scrollEndHaptic(
-                            hapticFeedbackType = HapticFeedbackType.TextHandleMove
-                        )
-                        .collapsibleTopInset(scrollBehavior)
-                        .then(
-                            scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) }
-                                ?: Modifier
-                        ),
-                    contentPadding = PaddingValues(
-                        start = tabletHorizontalPadding,
-                        end = tabletHorizontalPadding,
-                        top = paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
-                            pageTopExtra(isTablet, hasSmallTitle = false),
-                        bottom = 60.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item(key = "hero") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            HeroCardPlaceholder(
-                                version = currentVersion,
-                                entry = heroEntry,
-                                hasUpdate = heroHasUpdate,
-                                checking = isChecking,
-                                hidden = heroMounted || heroHidden,
-                                onBoundsChanged = { heroRectRef.rect = it },
-                                onOpenChangelog = {
-                                    val rect = heroRectRef.rect
-                                    if (rect != null) {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                        onOpenChangelog(
-                                            UpdateChangelogOrigin(
-                                                rect = rect,
-                                                version = currentVersion,
-                                                entry = heroEntry,
-                                                hasUpdate = heroHasUpdate,
-                                                checking = isChecking,
-                                            )
-                                        )
-                                    }
-                                },
-                                onOpenUpdate = {
-                                    if (heroRectRef.rect != null && heroHasUpdate) {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                        heroOpen = true
-                                    }
-                                },
-                            )
-                        }
-                    }
-
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            insideMargin = PaddingValues(0.dp)
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                // 只剩「检查」这一件事：有新版本自己去卡片看（发现新版本 → 翻面 → 开始下载），
-                                // 这里不再顺手拉下载弹窗，点一次就是重查一次
-                                ArrowPreference(
-                                    title = AboutStr.checkForUpdates(),
-                                    onClick = {
-                                        if (isChecking) return@ArrowPreference
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                        isChecking = true
-                                        coroutineScope.launch {
-                                            val (update, release) = withContext(ioDispatcher) {
-                                                updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
-                                            }
-                                            hasUpdate = update
-                                            latestRelease = release
-                                            isChecking = false
-                                            prefs.edit {
-                                                // KeyValueEditor 不可链式，逐条写
-                                                putBoolean("has_update", update)
-                                                putString("last_check_date", todayIsoDate())
-                                            }
-                                            if (update && release != null) {
-                                                updateController.persistRelease(release)
-                                                updateController.rememberApkDigest(
-                                                    release.tagName, release.apkSha256, release.apkSize
-                                                )
-                                            } else if (release == null) {
-                                                showToast(AboutStr.checkUpdateFailedNetwork())
-                                            } else {
-                                                showToast(AboutStr.upToDate())
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                }
-            }
-
-            // 打开态：整页压暗（模糊在上一层）+ 卡片在屏幕中央翻转。
-            // 顺序即层级：遮罩在页面之上、卡片之下，点遮罩等于「翻回去」。
-            if (heroMounted) {
-                val rect = heroRectRef.rect
+                // 采样层里要有页面底色：按钮底下大多是没卡片的空白，不铺底玻璃就采到「空」。
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = heroProgress.value }
-                        .background(scrimColor)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { heroOpen = false }
-                )
-                if (rect != null) {
-                    HeroOpenCard(
-                        modifier = Modifier.align(Alignment.TopCenter),
-                        rect = rect,
-                        rootHeightPx = rootHeightPx,
-                        progress = { heroProgress.value },
-                        version = currentVersion,
-                        entry = heroEntry,
-                        release = latestRelease,
-                        hasUpdate = heroHasUpdate,
-                        checking = isChecking,
-                        interactive = heroSettled,
-                        onStartUpdate = {
-                            // 下载弹窗的准备工作搬到这里：「检查更新」不再负责开弹窗
-                            heroOpen = false
-                            val tag = latestRelease?.tagName
-                            if (!tag.isNullOrBlank()) {
-                                coroutineScope.launch {
-                                    // 校验需解析 APK，放 IO 线程
-                                    val valid = withContext(ioDispatcher) {
-                                        updateController.hasValidApk(tag)
+                    modifier = Modifier.fillMaxSize().then(
+                        if (actionGlassOn) {
+                            Modifier.layerBackdrop(
+                                actionBackdrop,
+                                recordKey = changelogCard,
+                                mustRecord = actionMustRecord,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                ) {
+                    if (actionGlassOn) {
+                        Box(Modifier.fillMaxSize().background(NexioTheme.colorScheme.surface))
+                    }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scrollEdge(listState, scrollBehavior)
+                            .scrollEndHaptic(
+                                hapticFeedbackType = HapticFeedbackType.TextHandleMove
+                            )
+                            .collapsibleTopInset(scrollBehavior)
+                            .then(
+                                scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) }
+                                    ?: Modifier
+                            ),
+                        contentPadding = PaddingValues(
+                            start = tabletHorizontalPadding,
+                            end = tabletHorizontalPadding,
+                            top = paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
+                                pageTopExtra(isTablet, hasSmallTitle = false),
+                            // 给悬浮按钮（50dp + 30dp 底距 + 导航栏）留出高度，滚到底不被压住。
+                            bottom = 60.dp + 50.dp + 20.dp + navBarBottom
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "hero") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                HeroCardPlaceholder(
+                                    version = currentVersion,
+                                    entry = heroEntry,
+                                    hasUpdate = heroHasUpdate,
+                                    checking = isChecking,
+                                    hidden = heroHidden,
+                                    onBoundsChanged = { heroRectRef.rect = it },
+                                    onOpenChangelog = {
+                                        val rect = heroRectRef.rect
+                                        if (rect != null) {
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                            onOpenChangelog(
+                                                UpdateChangelogOrigin(
+                                                    rect = rect,
+                                                    version = currentVersion,
+                                                    entry = heroEntry,
+                                                    hasUpdate = heroHasUpdate,
+                                                    checking = isChecking,
+                                                )
+                                            )
+                                        }
+                                    },
+                                    )
+                                }
+
+                                // 检查到新版本后，更新日志紧跟在版本卡下面展开，复用 CardExpand（高度 spring + 模糊散尽）。
+                                CardExpand(visible = heroHasUpdate && changelogCard != null && !heroHidden) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        changelogCard?.let { content -> ChangelogCard(content = content) }
                                     }
-                                    downloadedFile = if (valid) updateController.localApkPath(tag) else null
-                                    downloadComplete = valid
-                                    downloadProgress = if (valid) 1f else 0f
-                                    isResolvingApk = false
-                                    isInstalling = false
-                                    showDownloadDialog = true
                                 }
                             }
-                        },
-                        onClose = { heroOpen = false },
-                    )
-                }
-            }
+                        }
 
-            OverlayDialog(
-                title = when {
-                    isInstalling -> AboutStr.installing()
-                    downloadComplete -> AboutStr.downloadComplete()
-                    isResolvingApk -> AboutStr.gettingDownloadUrl()
-                    isDownloading -> CommonStr.downloading()
-                    else -> AboutStr.newVersionFound()
-                },
-                summary = when {
-                    isInstalling -> AboutStr.installingSummary()
-                    else -> AboutStr.latestVersionN(latestRelease?.tagName ?: "")
-                },
-                show = showDownloadDialog,
-                liquidGlassBackdrop = liquidGlassBackdrop,
-
-                onDismissRequest = {
-                    // 安装/下载都不阻塞关闭：系统安装器被取消后弹窗不能卡在「安装中」
-                    showDownloadDialog = false
-                    if (!isDownloading) {
-                        isInstalling = false
-                        downloadComplete = false
-                        downloadProgress = 0f
-                    }
-                }
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (isInstalling) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    } else if (isResolvingApk) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = AboutStr.gettingDownloadUrlDots(),
-                            fontSize = 14.sp,
-                            color = NexioTheme.colorScheme.onSurfaceVariantActions
-                        )
-                    } else if (isDownloading) {
-                        LinearProgressIndicator(
-                            progress = downloadProgress,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "${(downloadProgress * 100).toInt()}%",
-                            fontSize = 14.sp,
-                            color = NexioTheme.colorScheme.onSurfaceVariantActions,
-                            textAlign = TextAlign.Center,
-                        )
-                    } else if (downloadComplete) {
-                        Spacer(modifier = Modifier.height(0.dp))
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // 始终提供关闭入口：安装中也能关掉弹窗
-                        FlatTextButton(
-                            text = if (isInstalling) CommonStr.close() else CommonStr.cancel(),
-                            onClick = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                showDownloadDialog = false
-                                downloadComplete = false
-                                downloadProgress = 0f
-                                isDownloading = false
-                                isResolvingApk = false
-                                isInstalling = false
-                            }, modifier = Modifier.weight(1f)
-                        )
-                        if (downloadComplete && !isInstalling) {
-                            Button(
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    val file = downloadedFile ?: return@Button
-                                    updateController.installApk(
-                                        apkPath = file,
-                                        onInstallingChanged = { isInstalling = it },
-                                        onFinished = {
-                                            // 安装流程已交棒（静默成功 / 系统安装器已拉起）：
-                                            // 无条件收尾，避免用户取消安装后弹窗锁死
-                                            isInstalling = false
-                                            downloadComplete = false
-                                            showDownloadDialog = false
-                                        }
-                                    )
-                                },
-                                colors = ButtonDefaults.buttonColorsPrimary()
-                            ) {
-                                Text(
-                                    text = AboutStr.install(),
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ComposeColor.White
-                                )
-                            }
-                        } else if (!isInstalling && !isDownloading) {
-                            Button(
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    val tag = latestRelease?.tagName
-                                    if (tag.isNullOrBlank()) {
-                                        showToast(AboutStr.versionInfoNotFound())
-                                        showDownloadDialog = false
-                                        return@Button
-                                    }
-                                    isDownloading = true
-                                    isResolvingApk = true
-                                    downloadProgress = 0f
-                                    downloadComplete = false
-                                    coroutineScope.launch {
-                                        // 与启动弹窗走同一套解析逻辑：缓存为空时回源重查，
-                                        // 避免本页能下、弹窗却提示「未找到下载链接」
-                                        val apkUrl = withContext(ioDispatcher) {
-                                            updateController.resolveApkUrl(
-                                                tag,
-                                                effectiveDownloadSource,
-                                                updateChannel
-                                            )
-                                        }
-                                        isResolvingApk = false
-                                        if (apkUrl.isNullOrBlank()) {
-                                            isDownloading = false
-                                            showToast(AboutStr.getDownloadUrlFailedRetry(), longDuration = true)
-                                            showDownloadDialog = false
-                                            return@launch
-                                        }
-                                        try {
-                                            val file = updateController.downloadApk(apkUrl, tag) { p ->
-                                                downloadProgress = p
+                        // 前往应用商店更新放在最后。
+                        if (updateController.canOpenAppStore) {
+                            item(key = "store") {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    insideMargin = PaddingValues(0.dp)
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        // 应用商店更新：仅 Android 支持，与 Release 下载链路并存。
+                                        ArrowPreference(
+                                            title = AboutStr.updateViaStore(),
+                                            onClick = {
+                                                hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                                if (!updateController.openAppStore()) {
+                                                    showToast(AboutStr.openAppStoreFailed(), longDuration = true)
+                                                }
                                             }
-                                            downloadedFile = file
-                                            downloadComplete = true
-                                            isDownloading = false
-                                        } catch (e: Exception) {
-                                            showToast(AboutStr.downloadFailedN(e.message))
-                                            isDownloading = false
-                                            showDownloadDialog = false
-                                        }
+                                        )
                                     }
-                                },
-                                colors = ButtonDefaults.buttonColorsPrimary()
-                            ) {
-                                Text(
-                                    text = AboutStr.startDownload(),
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ComposeColor.White
-                                )
-                            }
-                        } else if (isDownloading) {
-                            Button(
-                                modifier = Modifier.weight(1f),
-                                enabled = false,
-                                onClick = {}) {
-                                Text(
-                                    text = if (isResolvingApk) AboutStr.getLink() else CommonStr.downloading(),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    // 按钮自己居中内容，换字时按中心收放
-                                    textAlign = TextAlign.Center,
-                                    color = if (isAppDarkTheme()) ComposeColor.White else ComposeColor.Black
-                                )
+                                }
                             }
                         }
                     }
                 }
             }
+
+            // 底部悬浮按钮：在列表之外，不参与内容层模糊。
+            UpdateActionButton(
+                stage = actionStage,
+                mix = actionMix.value,
+                cover = actionCover.value,
+                backdrop = if (actionGlassOn) actionBackdrop else null,
+                fading = actionStage == UpdateActionStage.Downloading && !downloadFadeDone,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        start = tabletHorizontalPadding + 16.dp,
+                        end = tabletHorizontalPadding + 16.dp,
+                    )
+                    .navigationBarsPadding()
+                    .padding(bottom = 20.dp),
+                onClick = {
+                    when (actionStage) {
+                        UpdateActionStage.Check -> checkUpdateNow()
+                        UpdateActionStage.UpdateAvailable -> startDownloadFromButton()
+                        UpdateActionStage.Install -> installFromButton()
+                        // 检查中 / 下载中不可打断。
+                        UpdateActionStage.Checking,
+                        UpdateActionStage.Downloading,
+                        -> Unit
+                    }
+                },
+            )
         }
     }
 }
 
-/** 占位卡的位置（只在点击那一刻读，避免滚动时写快照状态）。 */
-private class HeroRectRef {
-    var rect: Rect? = null
+/** 底部悬浮按钮的五个阶段；只有 Check / UpdateAvailable / Install 可点。 */
+private enum class UpdateActionStage { Check, Checking, UpdateAvailable, Downloading, Install }
+
+/** 玻璃采样层的 shader 通道 key。 */
+private const val UpdateActionGlassKey = "NexioUpdateActionButton"
+
+/** 未填充那一段灰白的不透明度：留一丝底色，别糊成死白。 */
+private const val UpdateActionTrackAlpha = 0.94f
+
+/**
+ * 更新页底部悬浮主按钮：胶囊 50dp，单层柔光玻璃，投影由玻璃自绘。
+ *
+ * [mix] 蓝色浓度：0 白 → 1 蓝，整块渐变（[UpdateActionStage.Checking] → 立即更新）。
+ * [cover] 蓝色从左铺开的比例：点「立即更新」先 1→0 褪成灰白，再 0→1 长满作下载进度。
+ * 未覆盖段在玻璃上补灰白；文字画两遍，白字按 [cover] 裁切、透明度跟 [mix]。
+ */
+@Composable
+private fun UpdateActionButton(
+    stage: UpdateActionStage,
+    mix: Float,
+    cover: Float,
+    backdrop: GlassBackdrop?,
+    modifier: Modifier = Modifier,
+    /** 正在褪色：文案仍是「立即更新」，等填充归零才开始报百分比。 */
+    fading: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val shape = remember { ContinuousCapsule() }
+    val isDark = isAppDarkTheme()
+    val blue = NexioTheme.colorScheme.primary
+    val label = when (stage) {
+        UpdateActionStage.Check -> AboutStr.checkForUpdates()
+        UpdateActionStage.Checking -> AboutStr.heroChecking()
+        UpdateActionStage.UpdateAvailable -> AboutStr.updateNow()
+        UpdateActionStage.Downloading -> if (fading) {
+            AboutStr.updateNow()
+        } else {
+            AboutStr.downloadingPercent((cover * 100f).roundToInt())
+        }
+        UpdateActionStage.Install -> AboutStr.installNow()
+    }
+    val enabled = stage == UpdateActionStage.Check ||
+        stage == UpdateActionStage.UpdateAvailable ||
+        stage == UpdateActionStage.Install
+    val interactionSource = remember { MutableInteractionSource() }
+    // 按压跟手：与 nexioui TextButton 同一套（按下微放大、拖动沿方向拉伸、位移带 tanh 阻尼）。
+    val animationScope = rememberCoroutineScope()
+    val highlight = remember(animationScope) {
+        InteractiveHighlight(animationScope = animationScope, isDark = { isDark })
+    }
+
+    val effectsOn = AppMaterialSettings.glassEffectsEnabled()
+    val glassBlurDp = AppMaterialSettings.glassBlurDp()
+    // 深浅色各配一套：浅色是「开始使用」的白，深色不能还压白玻璃（会糊成脏灰），走深面 + 白字。
+    val idleFill = if (isDark) Color(0xFF2E2E32) else Color.White
+    // 蓝色走玻璃填充色：整块渐变时颜色本身经过玻璃着色，边上那圈材质光不会丢。
+    val fillColor = lerp(idleFill, blue, mix.coerceIn(0f, 1f))
+    val glassStyle = AppMaterialSettings.chromeGlassStyle(
+        base = ScheduleSoftGlassStyle,
+        isDark = isDark,
+        fill = CustomizeFill(fillColor),
+        tone = BrightTone,
+    )
+    // drawBackdrop 按引用比较 lambda，每帧新建会重录采样层，这里按依赖记忆。
+    val glassEffects: GlassEffectScope.() -> Unit = remember(effectsOn, glassBlurDp, glassStyle) {
+        {
+            if (effectsOn) {
+                blur(glassBlurDp.dp.toPx())
+                runtimeShaderEffect(
+                    key = UpdateActionGlassKey,
+                    shaderString = SOFT_GLASS_LIVE_SHADER,
+                    uniformShaderName = "content",
+                ) {
+                    applySoftGlass(style = glassStyle, width = size.width, height = size.height)
+                }
+            }
+        }
+    }
+    // 只有「还没被蓝色填到的那一段」画在玻璃之上，是灰白；蓝色部分是玻璃本色，不额外盖东西。
+    // 没填到的那段比页面底色压暗一档：蓝条压上去才有厚度，不至于跟白底糊在一起。
+    val trackColor = if (isDark) Color(0xFF34343A) else Color(0xFFE0E3E8)
+    val surface: DrawScope.() -> Unit = remember(effectsOn, fillColor, trackColor, cover) {
+        {
+            // 无材质档没有 shader 底色，这里补一层，否则会透出背景。
+            if (!effectsOn) drawRect(fillColor)
+            if (cover < 0.999f) {
+                clipRect(left = size.width * cover.coerceIn(0f, 1f)) {
+                    drawRect(trackColor, alpha = UpdateActionTrackAlpha)
+                }
+            }
+        }
+    }
+
+    val glassModifier = if (backdrop != null) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = glassEffects,
+            layerBlock = {},
+            onDrawSurface = surface,
+        )
+    } else {
+        Modifier.clip(shape).drawBehind { surface() }
+    }
+
+    val measurer = rememberTextMeasurer()
+    val baseTextStyle = LocalTextStyle.current
+    val textStyle = remember(baseTextStyle) {
+        baseTextStyle.merge(TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium))
+    }
+    val textLayout = remember(label, textStyle) {
+        measurer.measure(AnnotatedString(label), textStyle, maxLines = 1)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            // 与引导页「开始使用」同高：50dp 写死，文案 17sp 单行算得下。
+            .height(50.dp)
+            .graphicsLayer {
+                // 长条必须传 shapeAspectRatio = 1f，否则纵向拉伸会被比例惩罚吃掉。
+                clip = false
+                val drag = pressDragTransform(
+                    width = size.width,
+                    height = size.height,
+                    pressProgress = highlight.pressProgress,
+                    offset = highlight.offset,
+                    density = this,
+                )
+                scaleX = drag.scaleX
+                scaleY = drag.scaleY
+                translationX = drag.translationX
+                translationY = drag.translationY
+            }
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            // 文案是画出来的，没有 Text 节点，读屏要靠这里补。
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            },
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .then(glassModifier)
+                // 光斑画在玻璃之上，手势只观察不消费，点击仍归外层 clickable。
+                .then(highlight.modifier)
+                .then(if (enabled) highlight.gestureModifier else Modifier)
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawBehind {
+                    val topLeft = Offset(
+                        x = (size.width - textLayout.size.width) / 2f,
+                        y = (size.height - textLayout.size.height) / 2f,
+                    )
+                    drawText(textLayout, color = if (isDark) Color.White else Color(0xFF000000), topLeft = topLeft)
+                    clipRect(right = size.width * cover) {
+                        drawText(textLayout, color = Color.White.copy(alpha = mix), topLeft = topLeft)
+                    }
+                },
+        )
+    }
 }
 
 /**
- * 列表里的版本卡：只画正面、只负责「点我」。
+ * 列表中的版本卡：只画正面并接收点击。
  *
- * 真正的翻转不在这里发生——卡片要先离位浮到屏幕中央，所以静态面与浮层面是两套节点，
- * 中间靠 [onBoundsChanged] 记录的矩形对齐（浮层从同一位置起跳，视觉上就是同一张卡）。
- *
- * 翻成更新日志页时也一样：卡片要先跳到遮罩之上（否则下潜时会被下面的按钮盖住），
- * 所以那一张由 [UpdateChangelogMorphLayer] 按同一矩形重画，这里只留坑。
+ * [hidden] 时保留占位不绘制（日志页接管期间用）。
  */
 @Composable
 private fun HeroCardPlaceholder(
@@ -858,13 +906,9 @@ private fun HeroCardPlaceholder(
     hidden: Boolean,
     onBoundsChanged: (Rect) -> Unit,
     onOpenChangelog: () -> Unit,
-    onOpenUpdate: () -> Unit,
 ) {
-    // 首帧轻轻抬起：只动内层，外层矩形保持稳定，开卡起点不会跟着抖
-    val enter = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        enter.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
-    }
+    // 首帧轻微抬起，仅动内层，外层矩形保持稳定。
+    val enter = rememberCardEnter()
     Box(
         modifier = Modifier
             .widthIn(max = HeroCardMaxWidth)
@@ -875,13 +919,8 @@ private fun HeroCardPlaceholder(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .graphicsLayer {
-                    // 浮层打开时留坑不画：位置不能变，否则关回来会错位
-                    alpha = if (hidden) 0f else enter.value
-                    translationY = (1f - enter.value) * 6.dp.toPx()
-                    scaleX = 0.99f + 0.01f * enter.value
-                    scaleY = 0.99f + 0.01f * enter.value
-                }
+                // 整页日志接管期间保留占位但不绘制：退场不会错位，也不会重影。
+                .then(if (hidden) Modifier.graphicsLayer { alpha = 0f } else Modifier.cardEnterLayer(enter.value))
         ) {
             HeroCardFace(sheenOnEnter = true, highlighted = hasUpdate) { glass ->
                 HeroCardFront(
@@ -891,122 +930,129 @@ private fun HeroCardPlaceholder(
                     checking = checking,
                     glass = glass,
                     onOpenChangelog = onOpenChangelog,
-                    onOpenUpdate = onOpenUpdate,
                 )
             }
         }
     }
 }
 
-/**
- * 打开态的浮层卡：从列表里的矩形位置滑到屏幕垂直居中，同时整卡翻 180°。
- * 轨迹只保留一点下潜惯性（`sin(πp)`，两端速度为 0），不做夸张的 U 型绕场。
- */
+/** 版本卡进场：520ms 淡入，同时上抬 6dp、0.99→1 回正。 */
 @Composable
-internal fun HeroOpenCard(
-    modifier: Modifier = Modifier,
-    rect: Rect,
-    rootHeightPx: Float,
-    progress: () -> Float,
-    version: String,
+private fun rememberCardEnter(animateIn: Boolean = true): Animatable<Float, AnimationVector1D> {
+    val enter = remember { Animatable(if (animateIn) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (animateIn) enter.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+    }
+    return enter
+}
+
+/** 把 [rememberCardEnter] 的进度落到图层上；日志卡的展开由 `CardExpand` 负责。 */
+private fun Modifier.cardEnterLayer(progress: Float): Modifier = graphicsLayer {
+    alpha = progress
+    translationY = (1f - progress) * 6.dp.toPx()
+    val scale = 0.99f + 0.01f * progress
+    scaleX = scale
+    scaleY = scale
+}
+
+/** 版本卡下面那张日志卡的内容：版本号、日期、逐条说明。 */
+private data class ChangelogCardContent(
+    val version: String,
+    val date: String,
+    val items: List<String>,
+)
+
+/**
+ * 日志卡取数：优先解析 release 正文（Gitee 纯文本 / GitHub Markdown），
+ * body 为空时才退回本地 changelogData。
+ */
+private fun changelogCardContent(
     entry: ChangelogEntry?,
     release: UpdateRelease?,
-    hasUpdate: Boolean = false,
-    checking: Boolean = false,
-    interactive: Boolean = true,
-    onStartUpdate: () -> Unit = {},
-    onClose: () -> Unit = {},
-) {
-    val densityScope = LocalDensity.current
-    val cardWidth = with(densityScope) { rect.width.toDp() }
-    val startTop = rect.top
-    val dipPx = rect.height * HeroFlipDipRatio
-    val endHeightPx = rect.height * (1f + HeroOpenHeightRatio)
-    // 高度随翻面进度平滑长高；布局和位移用同一条曲线，卡片中心不会跳
-    fun heightAt(p: Float): Float {
-        val eased = p * p * (3f - 2f * p)
-        return rect.height + (endHeightPx - rect.height) * eased
+): ChangelogCardContent? {
+    val notes = releaseNotes(release?.body.orEmpty())
+    if (notes.isNotEmpty()) {
+        return ChangelogCardContent(
+            version = release?.tagName.orEmpty(),
+            // created_at 带时区偏移（Gitee 为 +08:00），换算成系统本地时间。
+            date = isoLocalDateTimeText(release?.createdAt.orEmpty()).orEmpty(),
+            items = notes,
+        )
     }
+    return entry?.let {
+        ChangelogCardContent(it.version, it.date, it.changes.map { change -> change() })
+    }
+}
 
-    Box(
-        modifier = modifier
-            .width(cardWidth)
-            .layout { measurable, constraints ->
-                val h = heightAt(progress()).roundToInt()
-                val placeable = measurable.measure(
-                    constraints.copy(minHeight = h, maxHeight = h)
-                )
-                layout(placeable.width, h) {
-                    placeable.place(0, 0)
-                }
-            }
-            .graphicsLayer {
-                val p = progress()
-                val endTop = (rootHeightPx - heightAt(p)) / 2f
-                translationY = startTop + (endTop - startTop) * p +
-                    dipPx * sin(PI.toFloat() * p)
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClose,
-            )
+/** 版本卡下面那张更新日志卡。 */
+@Composable
+private fun ChangelogCard(content: ChangelogCardContent) {
+    val onCard = NexioTheme.colorScheme.onSurface
+    val summary = NexioTheme.colorScheme.onSurfaceVariantSummary
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(0.dp),
     ) {
-        // 正面：绕自身横轴转（轴心在卡片中心，不挪铰链）
-        Box(
+        Column(
             modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    val deg = progress() * HeroFlipDegrees
-                    cameraDistance = HeroFlipCamera * density
-                    rotationX = deg
-                    alpha = if (deg < 90f) 1f else 0f
-                }
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 18.dp)
         ) {
-            HeroCardFace(highlighted = hasUpdate) { glass ->
-                HeroCardFront(
-                    version = version,
-                    entry = entry,
-                    // ⚠ 别用 `release != null`：「检查更新」即使没新版本也可能回一个 release，
-                    // 那样翻面过程中正面会假报「发现新版本」
-                    hasUpdate = hasUpdate,
-                    checking = checking,
-                    glass = glass,
-                    // 从列表卡接着翻面：正面内容必须保持可见，不能重跑进场淡入
-                    animateIn = false,
-                    // 翻开态里正面只在前半程露脸，点它等于把卡翻回去
-                    onOpenChangelog = onClose,
-                    onOpenUpdate = {},
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = displayVersion(content.version),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.1).sp,
+                    color = onCard,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = content.date,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.3.sp,
+                    color = summary,
+                    maxLines = 1,
                 )
             }
-        }
-        // 背面：自身再转 180°，落定后是正立的
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    val deg = progress() * HeroFlipDegrees
-                    cameraDistance = HeroFlipCamera * density
-                    rotationX = deg + HeroFlipDegrees
-                    alpha = if (deg > 90f) 1f else 0f
+            Spacer(modifier = Modifier.height(13.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                content.items.forEach { item ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 7.dp)
+                                .size(3.dp)
+                                .clip(CircleShape)
+                                .background(summary.copy(alpha = 0.5f))
+                        )
+                        Spacer(modifier = Modifier.width(9.dp))
+                        Text(
+                            text = item,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            color = onCard.copy(alpha = 0.88f),
+                        )
+                    }
                 }
-        ) {
-            HeroCardFace { _ ->
-                NewVersionBack(
-                    release = release,
-                    interactive = interactive,
-                    onStartUpdate = onStartUpdate,
-                )
             }
         }
     }
 }
 
+/** 占位卡矩形，仅在点击时读取，避免滚动期间写入快照状态。 */
+private class HeroRectRef {
+    var rect: Rect? = null
+}
+
 /**
- * 展开中的日志页可见区域：从卡片大小长到整屏，圆角同步收到屏幕圆角（不是直角）。
+ * 展开中的日志页可见区域：从卡片尺寸长到整屏，圆角同步过渡到屏幕圆角。
  *
- * 页面本身按整屏布局、由外层图层整体缩放，所以裁切发生在这之前——
- * 可见高度与圆角都要先除以当前缩放，落到屏幕上才是「卡片 → 整屏」的那条矩形。
+ * 页面按整屏布局并由外层整体缩放，因此可见高度与圆角都需先除以当前缩放。
  */
 private class ChangelogRevealShape(
     private val grow: () -> Float,
@@ -1024,7 +1070,7 @@ private class ChangelogRevealShape(
         val scale = (cardWidth + (screenWidth - cardWidth) * grown) / screenWidth
         val height = (cardHeight + (size.height - cardHeight) * grown) / scale
         val cardRadius = with(density) { HeroCardCornerDp.dp.toPx() }
-        // 收尾是屏幕圆角；读不到屏幕圆角（直角屏 / 模拟器）时以卡片圆角兜底，不会收成直角
+        // 收尾取屏幕圆角；缩放后过小时以卡片圆角兜底。
         val corners = screenCorners
             .coerceAtLeast(cardRadius)
             .interpolateFrom(cardRadius, grown)
@@ -1045,10 +1091,9 @@ private class ChangelogRevealShape(
 }
 
 /**
- * 被点开的那张版本卡：矩形 + 当时画在卡上的内容。
+ * 被点开的版本卡：矩形与当时绘制的内容。
  *
- * 翻转要发生在遮罩之上（否则下潜时会被下面的按钮盖住），而遮罩在路由层，
- * 所以交给路由层按同一矩形重画正面——它仍然是被点开的那张卡，不是另一份页面。
+ * 翻转需发生在遮罩之上，因此由路由层按同一矩形重画。
  */
 class UpdateChangelogOrigin(
     val rect: Rect,
@@ -1059,18 +1104,18 @@ class UpdateChangelogOrigin(
 )
 
 /**
- * 更新页 → 更新日志页：同一张卡翻着长成同一个页面。
+ * 更新页 → 更新日志页的形变层：同一张卡翻转并扩展为整页。
  *
- * 正面按 [UpdateChangelogOrigin] 的矩形重画（压在遮罩之上，下潜时不会被列表下面的按钮盖住），
- * 背面就是真正的 [ChangelogScreen]：先按整屏布局，再缩到卡片矩形，随同一个进度翻进来并长满整屏。
- * 背景压暗与模糊也读同一个进度，所以三者是同一条时间线上的连续运动。
- * p = 1 时它就是全屏页面本身（自带顶栏与返回），全程没有路由跳转，也没有第二份页面内容接棒。
+ * 正面按 [UpdateChangelogOrigin] 的矩形重画，背面为按整屏布局后再缩放的 [ChangelogScreen]；
+ * 压暗、模糊与翻转共用同一进度。
  */
 @Composable
 internal fun UpdateChangelogMorphLayer(
     origin: UpdateChangelogOrigin,
     flip: () -> Float,
     grow: () -> Float,
+    /** 展开动画播完才置位，由驱动层 animateTo 的完成回调给出。 */
+    settled: Boolean,
     pageReady: Boolean = true,
     onPageLaidOut: () -> Unit = {},
     onCardReady: () -> Unit = {},
@@ -1079,32 +1124,19 @@ internal fun UpdateChangelogMorphLayer(
     val cardRect = origin.rect
     val densityScope = LocalDensity.current
     val screenCorners = rememberScreenCornerRadiiPx()
-    // 第二段的基准幅度（与引导页同值）；Vertical 轴下还要在 BoxWithConstraints 里
-    // 乘 screenWidth/screenHeight，补偿「分母从半高变半宽」带来的强度差异
     val maxCurvePx = with(densityScope) { HeroChangelogBackCurveDp.dp.toPx() }
-    // 展开到位后才补齐日志页剩余条目：点开那一刻只排首屏那几条，预加载才够快
-    val settled by remember { derivedStateOf { heroGrowProgress(grow()) >= 0.999f } }
-    // 翻过 90° 正面那张卡已经看不见了，必须卸载：它压在日志页之上，
-    // 留着会吃掉那块区域的点击与滑动（点一下直接退出日志页）
     val frontCardGone by remember { derivedStateOf { flip() >= 0.5f } }
-    // 翻转期间背景压暗：与连贯动画同款（progress × 0.5，上限 0.5）
-    val dimColor = ComposeColor.Black
+    // 与其它形变页一致：深色用 0xFF2C2C2C。
+    val dimColor = if (isAppDarkTheme()) ComposeColor(0xFF2C2C2C) else ComposeColor.Black
     var originInRoot by remember { mutableStateOf<Offset?>(null) }
 
-    // 翻开的日志页先回它自己：返回键把页面翻回卡片，而不是退出更新页
-    NavigationBackHandlerFor(
-        enabled = true,
-        onBackCompleted = onClose,
-        onBackCancelled = {},
-    )
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { originInRoot = it.positionInRoot() }
     ) {
-        // 首帧还没量到位置时按 (0,0) 画：更新页是整屏路由，本来就重合；
-        // 宁可差一帧也不能空一帧，否则卡片会在第一帧消失。
+        // 首帧尚未量到位置时按 (0,0) 绘制；更新页为整屏路由，二者重合。
         val layerOrigin = originInRoot ?: Offset.Zero
         val screenWidth = constraints.maxWidth.toFloat()
         val screenHeight = constraints.maxHeight.toFloat()
@@ -1112,17 +1144,16 @@ internal fun UpdateChangelogMorphLayer(
         val screenHeightDp = with(densityScope) { screenHeight.toDp() }
         val cardWidth = cardRect.width
         val cardHeight = cardRect.height
-        val cardWidthDp = with(densityScope) { cardWidth.toDp() }
         val cardHeightDp = with(densityScope) { cardHeight.toDp() }
         val revealShape = remember(cardWidth, cardHeight, screenWidth, screenCorners) {
             ChangelogRevealShape(grow, cardWidth, cardHeight, screenWidth, screenCorners)
         }
 
-        // 背景压暗：跟着翻转进度连续加深，同时替更新页接住点击（返回 / 更多 / 列表都点不到）
+        // 背景压暗随翻转加深，并拦截更新页的点击。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (flip() * 0.5f).coerceIn(0f, 0.5f) }
+                .graphicsLayer { alpha = (flip() * MORPH_BACKGROUND_DIM).coerceIn(0f, MORPH_BACKGROUND_DIM) }
                 .background(dimColor)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1136,31 +1167,37 @@ internal fun UpdateChangelogMorphLayer(
         val cardCenterX = startLeft + cardWidth / 2f
         val cardCenterY = startTop + cardHeight / 2f
 
-        // 页面按整屏布局（只量一次），每帧只改图层的缩放 / 位移 / 翻转与裁切。
-        // pageReady 之前不挂整页：点击那一帧只画卡与遮罩，翻转不必等整页组合完
+        // 页面按整屏布局且只量一次，每帧只改图层变换；pageReady 之前只画卡与遮罩。
         if (pageReady) {
             Box(
                 modifier = Modifier
                     .requiredSize(screenWidthDp, screenHeightDp)
                     .onGloballyPositioned {
-                        // 整页排完第一帧才放动画（路由层据此开跑）
+                        // 整页完成首帧布局后才放行动画。
                         onPageLaidOut()
                     }
                     .graphicsLayer {
                         val p = flip()
+                        // 0.5~1 为侧立区间：arcBend 的 RuntimeShader 在倾斜画布上会使裁切框发散，
+                        // 需先离屏绘制；p = 1 时已落定，无需离屏。
+                        compositingStrategy = if (p > 0.5f && p < 1f) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
                         val grown = heroGrowProgress(grow())
                         val scale = (cardWidth + (screenWidth - cardWidth) * grown) / screenWidth
-                        // 缩放在裁切之前执行：可见高度要除以缩放，落到屏幕上才是那条矩形
+                        // 缩放先于裁切执行，可见高度需除以缩放。
                         val visibleHeight =
                             (cardHeight + (screenHeight - cardHeight) * grown) / scale
-                        // 中心跟着展开一起从卡片中心滑向屏幕中心
+                        // 中心随展开从卡片中心滑向屏幕中心。
                         val centerX = cardCenterX + (screenWidth / 2f - cardCenterX) * grown
-                        // 与正面同一条 U 型轨迹：先下潜，再翻上来
+                        // 与正面同一条下潜轨迹。
                         val dip = cardHeight * HeroFlipDipRatio * heroFlipCurve(p)
                         val centerY =
                             cardCenterY + (screenHeight / 2f - cardCenterY) * grown + dip
                         cameraDistance = HeroFlipCamera * density
-                        // 翻转轴心 = 可见区域中心（也就是卡片中心），不是整屏中心
+                        // 翻转轴心为可见区域中心，而非整屏中心。
                         transformOrigin = TransformOrigin(
                             0.5f,
                             visibleHeight / 2f / screenHeight,
@@ -1169,58 +1206,66 @@ internal fun UpdateChangelogMorphLayer(
                         scaleY = scale
                         translationX = centerX - screenWidth / 2f
                         translationY = centerY - visibleHeight / 2f
-                        // 与正面同一条时间线：正面 0°→90° 翻走，背面 180°→360° 翻回来
+                        // 与正面同一时间线：背面从 180° 转到 360°。
                         rotationX = HeroFlipDegrees * (1f + p)
                         alpha = if (p > 0.5f) 1f else 0f
                     }
-                    // 第二段：日志页「末段收缩逐渐收」，曲线与引导页同一条
+                    // 第二段弯曲：日志页末段收缩，曲线与引导页一致。
                     .arcBend(
                         shape = ArcBendShape.RightShrink,
                         amplitude = { maxCurvePx * heroFlipCurve(flip()) },
                         axis = ArcBendAxis.Vertical,
                         visible = { flip() > 0.5f },
                     )
-                    // 圆角裁切只服务翻转/展开过程；落定后撤掉，静止的全屏页面不能被裁。
+                    // 圆角裁切仅用于翻转 / 展开过程，落定后撤掉。
                     .then(if (settled) Modifier else Modifier.clip(revealShape))
-                    // 整页自己接住点击：铺开后点空白处不该再落到下面的遮罩上退出。
-                    // 必须放在 graphicsLayer 之内，触摸区域才会跟着翻转/缩放的那条矩形走
                     .pointerInput(Unit) { detectTapGestures { } }
             ) {
-                DocumentPageScaffold(
-                    title = ChromeStr.changelog(),
-                    onBack = onClose,
-                    // 翻转期间内容静止（只排首屏 4 条、页内不可滚动）：给采样层一个稳定键。
-                    // recordKey 默认 null = 每帧把整页重录一遍供顶栏玻璃采样，那才是卡顿主因。
-                    // 落定后回到 null 恢复常规重录，滚动时玻璃不会冻结在旧帧。
-                    recordKey = if (settled) null else Unit,
-                ) { scrollBehavior, _ ->
-                    ChangelogScreen(scrollBehavior = scrollBehavior, settled = settled)
+                val paneChrome = LocalTabletSettingsPaneChrome.current
+                CompositionLocalProvider(
+                    LocalTabletSettingsPaneChrome provides paneChrome.copy(showBackButton = true),
+                ) {
+                    DocumentPageScaffold(
+                        title = ChromeStr.changelog(),
+                        onBack = onClose,
+                    ) { scrollBehavior, _ ->
+                        ChangelogScreen(scrollBehavior = scrollBehavior, settled = settled)
+                    }
                 }
             }
         }
 
-        // 正面：被点开的那张卡，压在遮罩与日志页之上（所以下潜时不会被下面的按钮盖住）
+        val flipBleedPx = minOf(
+            startLeft,
+            screenWidth - (startLeft + cardWidth),
+        ).coerceAtLeast(0f).coerceAtMost(with(densityScope) { 24.dp.toPx() })
+        val flipBleedDp = with(densityScope) { flipBleedPx.toDp() }
+        val flipLayerWidthDp = with(densityScope) { (cardWidth + flipBleedPx * 2).toDp() }
+
+        // 正面：压在遮罩与日志页之上，避免下潜时被遮挡。
         if (!frontCardGone) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(startLeft.roundToInt(), startTop.roundToInt()) }
-                    .size(cardWidthDp, cardHeightDp)
+                    .offset { IntOffset((startLeft - flipBleedPx).roundToInt(), startTop.roundToInt()) }
+                    .size(flipLayerWidthDp, cardHeightDp)
                     .onGloballyPositioned {
-                        // 这一层的卡真正上屏之后才让列表里那张隐身：否则首帧玻璃还没出图，
-                        // 会先看到卡凭空消失一下
                         onCardReady()
                     }
                     .graphicsLayer {
                         val p = flip()
+                        // 同上：正面 0°→90° 同样经过侧立区间。
+                        compositingStrategy = if (p > 0f && p < 0.5f) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
                         cameraDistance = HeroFlipCamera * density
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
                         rotationX = HeroFlipDegrees * p
-                        // 与背面同一条 U 型轨迹
+                        // 与背面同一条下潜轨迹。
                         translationY = cardHeight * HeroFlipDipRatio * heroFlipCurve(p)
                         alpha = if (p < 0.5f) 1f else 0f
                     }
-                    // 第一段：版本卡「上内凹 → 下鼓起」逐渐展开，单曲率无拐点。
-                    // 与引导页语言卡同一幅度（相对半轴比例），只把弯曲轴换成上下方向。
                     .arcBend(
                         shape = ArcBendShape.InwardOutward,
                         amplitude = { HeroChangelogFrontBend * heroFlipCurve(flip()) },
@@ -1233,41 +1278,40 @@ internal fun UpdateChangelogMorphLayer(
                         onClick = onClose,
                     )
             ) {
-                HeroCardFace(highlighted = origin.hasUpdate, replayEnter = false) { glass ->
-                    HeroCardFront(
-                        version = origin.version,
-                        entry = origin.entry,
-                        hasUpdate = origin.hasUpdate,
-                        checking = origin.checking,
-                        glass = glass,
-                        animateIn = false,
-                        onOpenChangelog = onClose,
-                        onOpenUpdate = {},
-                    )
+                // 内层按原卡片宽度排版，外层多出来的横向余量只供弯曲绘制。
+                Box(modifier = Modifier.padding(horizontal = flipBleedDp).fillMaxSize()) {
+                    HeroCardFace(highlighted = origin.hasUpdate, replayEnter = false) { glass ->
+                        HeroCardFront(
+                            version = origin.version,
+                            entry = origin.entry,
+                            hasUpdate = origin.hasUpdate,
+                            checking = origin.checking,
+                            glass = glass,
+                            animateIn = false,
+                            onOpenChangelog = onClose,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/**
- * 卡片表面：中性底色 + 顶部微光 + 一次掠过的玻璃高光 + 细描边。
- * 正反两面共用，翻面时跟着一起转；不再叠加主色渐变、光斑和巨型水印。
- */
+/** 卡片表面：中性底色、顶部微光、掠过的高光与细描边，正反两面共用。 */
 @Composable
 private fun HeroCardFace(
     sheenOnEnter: Boolean = false,
     highlighted: Boolean = false,
-    /** 浮层替身卡是「同一张卡接着翻面」，不重播任何进场动效 */
+    /** 浮层替身卡不重播进场动效。 */
     replayEnter: Boolean = true,
     content: @Composable (glass: GlassBackdrop?) -> Unit,
 ) {
-    // 与设置页普通卡片同圆角，视觉上属于同一套器件
+    // 与设置页普通卡片使用相同圆角。
     val shape = remember { ContinuousRoundedRectangle(20.dp) }
     val isDark = isAppDarkTheme()
     val baseCardColor = CardDefaults.defaultColors().color
     val primary = NexioTheme.colorScheme.primary
-    // 淡蓝底：纯白上微光几乎不可见，给卡片一点色相才能读出高光扫过
+    // 掺入主色，使高光在浅色底上可见。
     val cardColor = remember(baseCardColor, primary, isDark) {
         lerp(baseCardColor, primary, if (isDark) 0.12f else 0.08f)
     }
@@ -1275,7 +1319,7 @@ private fun HeroCardFace(
     val glassOn = true
     val cardBackdrop = rememberLayerBackdrop { drawContent() }
     val recordKey = remember(isDark, cardColor) { listOf(isDark, cardColor) }
-    // 首次进场一道高光掠过；之后每隔约 9 秒再轻轻扫一次，让玻璃像在呼吸环境光
+    // 首次进场掠过一道高光，之后约每 9 秒重复一次。
     val sheen = remember { Animatable(0f) }
     LaunchedEffect(sheenOnEnter) {
         if (sheenOnEnter) {
@@ -1289,8 +1333,7 @@ private fun HeroCardFace(
             sheen.snapTo(1f)
         }
     }
-    // 课表格线跟随首次高光逐条显影。浮层替身卡直接落到终态：它若重播这段 1s 动画，
-    // 翻转的 600ms 里 drawBehind 每帧读 state、整张卡（含 layerBackdrop）每帧重绘。
+    // 格线随首次高光逐条显影；浮层替身卡直接落到终态，避免翻转期间逐帧重绘。
     val gridReveal = remember { Animatable(if (replayEnter) 0f else 1f) }
     LaunchedEffect(replayEnter) {
         if (replayEnter) {
@@ -1303,7 +1346,7 @@ private fun HeroCardFace(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                // 内容也要裁：整行入口的 ripple 是方的，不裁会从卡片圆角外面漏出来
+                // 内容同样裁切，避免方形 ripple 溢出圆角。
                 .clip(shape)
         ) {
             Box(
@@ -1316,14 +1359,14 @@ private fun HeroCardFace(
                     .clip(shape)
                     .background(cardColor)
                     .drawBehind {
-                        // 顶部一层极淡的白，给平面一点玻璃的受光感
+                        // 顶部叠加极淡白色，模拟玻璃受光。
                         drawRect(
                             Brush.verticalGradient(
                                 0f to Color.White.copy(alpha = if (isDark) 0.045f else 0.06f),
                                 0.55f to Color.Transparent,
                             )
                         )
-                        // 隐约的课表格线：从右上角向卡片内部渐隐，给平面一点专属质感
+                        // 课表格线从右上角向卡片内部渐隐。
                         val gridBrush = Brush.linearGradient(
                             colors = listOf(
                                 onCard.copy(alpha = if (isDark) 0.05f else 0.035f),
@@ -1335,7 +1378,7 @@ private fun HeroCardFace(
                         val gridLeft = size.width * 0.46f
                         val gridBottom = size.height * 0.78f
                         val step = 20.dp.toPx()
-                        // 顺着首次高光的方向逐条显影：竖线从左到右，横线从上到下
+                        // 格线随首次高光逐条显影：竖线从左到右，横线从上到下。
                         fun lineReveal(t: Float): Float =
                             ((gridReveal.value - t * 0.45f) / 0.55f).coerceIn(0f, 1f)
                         var gridX = gridLeft
@@ -1376,7 +1419,7 @@ private fun HeroCardFace(
                                 )
                             )
                         }
-                        // 顶边高光：玻璃件的上沿，比四周描边亮一点
+                        // 顶边高光，比四周描边更亮。
                         drawLine(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
@@ -1398,7 +1441,7 @@ private fun HeroCardFace(
             )
             content(if (glassOn) cardBackdrop else null)
         }
-        // 有新版本时，外圈主色描边缓慢呼吸，作为「待处理」的提示
+        // 有新版本时外圈主色描边缓慢呼吸。
         if (highlighted) {
             val pulse = rememberInfiniteTransition(label = "updateBorderPulse")
             val borderAlpha by pulse.animateFloat(
@@ -1432,14 +1475,11 @@ private fun HeroCardFront(
     glass: GlassBackdrop? = null,
     animateIn: Boolean = true,
     onOpenChangelog: () -> Unit,
-    onOpenUpdate: () -> Unit,
 ) {
     val onCard = NexioTheme.colorScheme.onSurface
     val summary = NexioTheme.colorScheme.onSurfaceVariantSummary
     val heroNumber = majorMinorVersion(version)
-    // 内容比卡片晚半拍落定：先看到卡，再看到版本号浮上来。
-    // 但浮层卡是「同一张卡接着翻面」，不是新进场：必须直接落到终态，
-    // 否则版本号 / 日期 / 「共 N 项」会在点下去的瞬间重新从透明淡入，看起来就是立刻消失。
+    // 内容晚于卡片落定；浮层替身卡直接落到终态，避免点击瞬间重新淡入。
     val lift = remember(animateIn) { Animatable(if (animateIn) 0f else 1f) }
     LaunchedEffect(animateIn) {
         if (animateIn) {
@@ -1532,7 +1572,7 @@ private fun HeroCardFront(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        // 底部一行：左边看状态（柔光玻璃胶囊），右边进更新日志
+        // 底部：左侧状态胶囊（纯状态，不可点），右侧更新日志入口（跳转整页）。
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1541,7 +1581,6 @@ private fun HeroCardFront(
                 hasUpdate = hasUpdate,
                 checking = checking,
                 glass = glass,
-                onClick = onOpenUpdate,
             )
             Spacer(modifier = Modifier.weight(1f))
             ChangelogLink(onClick = onOpenChangelog)
@@ -1549,10 +1588,7 @@ private fun HeroCardFront(
     }
 }
 
-/**
- * 版本号遮罩上浮：数字从裁切框底部升起，按 30ms 错峰。
- * 只用于 major.minor 形态，避免逐字排版影响完整版本号的可读性。
- */
+/** 版本号逐字上浮，按 30ms 错峰；仅用于主.次版本号。 */
 @Composable
 private fun AnimatedHeroVersion(heroNumber: String, color: Color, animateIn: Boolean = true) {
     val chars = remember(heroNumber) { heroNumber.toList() }
@@ -1589,7 +1625,7 @@ private fun AnimatedHeroVersion(heroNumber: String, color: Color, animateIn: Boo
                 color = color,
                 modifier = Modifier
                     .alignByBaseline()
-                    // 先裁到自身边界，再在内部做位移，形成从下方升起的遮罩
+                    // 先按自身边界裁切，再位移形成上浮遮罩。
                     .clipToBounds()
                     .graphicsLayer {
                         translationY = (1f - rise.value) * 72.dp.toPx()
@@ -1600,10 +1636,7 @@ private fun AnimatedHeroVersion(heroNumber: String, color: Color, animateIn: Boo
     }
 }
 
-/**
- * 左上角应用图标：直接使用打包的应用图标，裁成和卡片同一套连续圆角。
- * 加一圈极细描边，避免浅色模式下图标和卡片底色糊在一起。
- */
+/** 左上角应用图标，裁成与卡片一致的连续圆角并加细描边。 */
 @Composable
 private fun HeroMonogram() {
     val shape = remember { ContinuousRoundedRectangle(11.dp) }
@@ -1629,17 +1662,15 @@ private fun HeroMonogram() {
 }
 
 /**
- * 正面状态胶囊：三态同一个胶囊（尺寸不随状态变，否则一检查整卡版式就跳）。
+ * 正面状态胶囊：发现新版本 / 检查中 / 暂无更新，三态同尺寸，避免版式跳动。
  *
- * - 发现新版本：主色玻璃面 + 主色字，可点（翻到新版本日志）
- * - 暂无更新 / 检查中：中性玻璃面 + summary 字，不可点
+ * 纯状态展示，不接收点击；跳日志页走右侧 [ChangelogLink]。
  */
 @Composable
 private fun UpdateStatusAction(
     hasUpdate: Boolean,
     checking: Boolean,
     glass: GlassBackdrop?,
-    onClick: () -> Unit,
 ) {
     val colorScheme = NexioTheme.colorScheme
     val isDark = isAppDarkTheme()
@@ -1673,11 +1704,11 @@ private fun UpdateStatusAction(
     val glassStyle = AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = isDark,
-        // 与顶栏按钮同一个 fill：中性 = ThemeFill（按钮默认），有版本 = CustomizeFill(primary)
+        // 与顶栏按钮同一 fill：中性用 ThemeFill，有新版本用 CustomizeFill(primary)。
         fill = if (actionable) CustomizeFill(colorScheme.primary) else ThemeFill,
         tone = BrightTone,
     )
-    // drawBackdrop 按引用比较这三个 lambda：每帧新建会重录采样层
+    // drawBackdrop 按引用比较 lambda，每帧新建会重录采样层。
     val effects: GlassEffectScope.() -> Unit = remember(effectsOn, glassBlur, glassStyle) {
         {
             if (effectsOn) {
@@ -1698,8 +1729,7 @@ private fun UpdateStatusAction(
             shape = { capsule },
             effects = effects,
             layerBlock = {},
-            // 与顶栏按钮一致：开 shader 时表面全交给 fill（再垫底色会把折射盖住）；
-            // 无材质档不跑 shader，必须留容器色，否则胶囊变成透空
+            // 开 shader 时表面交给 fill，避免底色盖住折射；无材质档必须保留容器色。
             onDrawSurface = if (effectsOn) null else solidSurface,
         )
     } else {
@@ -1708,27 +1738,8 @@ private fun UpdateStatusAction(
             .background(containerColor)
     }
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = tween(90),
-        label = "heroStatusPress",
-    )
-
     Row(
-        modifier = surfaceModifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clickable(
-                enabled = actionable,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+        modifier = surfaceModifier.padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         StatusDot(
@@ -1750,10 +1761,7 @@ private fun UpdateStatusAction(
     }
 }
 
-/**
- * 状态点：检查中向外扩散一圈涟漪，有新版本时常亮，其余状态压低存在感。
- * 三态都占同样的 5dp 宽度，切换时胶囊宽度不会跳。
- */
+/** 状态点：检查中扩散涟漪；三种状态宽度一致，避免胶囊宽度跳动。 */
 @Composable
 private fun StatusDot(
     pulsing: Boolean,
@@ -1796,7 +1804,7 @@ private fun StatusDot(
     }
 }
 
-/** 底部「更新日志 ›」：整块圆角点击区，别让手指只能点到那几个字。 */
+/** 底部「更新日志」入口，整块圆角区域可点击。 */
 @Composable
 private fun ChangelogLink(onClick: () -> Unit) {
     val summary = NexioTheme.colorScheme.onSurfaceVariantSummary
@@ -1827,130 +1835,41 @@ private fun ChangelogLink(onClick: () -> Unit) {
     }
 }
 
+/** 按压形变结果，口径同 nexioui `DragTransform`。 */
+private class PressDragTransform(
+    val scaleX: Float,
+    val scaleY: Float,
+    val translationX: Float,
+    val translationY: Float,
+)
+
 /**
- * 更新说明轻量清洗：去掉井号标题与星号加粗，列表标记换成 `·`，丢空行。
- * 服务端发的是 markdown 原文，直接当纯文本画会满屏井号和星号。
+ * 按压缩放 + 沿拖动方向拉伸 + tanh 阻尼位移，参数与 nexioui `computeDragTransform` 一致。
+ *
+ * 那边是模块内 internal，跨模块拿不到，这里照抄一份，保证手感与 TextButton 完全相同。
  */
-private fun prettyReleaseBody(raw: String): String =
-    raw.lineSequence()
-        .map { it.trim().replace("**", "") }
-        .filter { it.isNotEmpty() }.joinToString("\n") { line ->
-            when {
-                line.startsWith("- ") || line.startsWith("* ") -> "· " + line.substring(2).trim()
-                line.startsWith("#") -> line.trimStart('#').trim()
-                else -> line
-            }
-        }
-        .trim()
-
-/** 背面（新版本）：标题 + 新版本号/日期 + 更新说明 + 开始更新。 */
-@Composable
-private fun NewVersionBack(
-    release: UpdateRelease?,
-    interactive: Boolean,
-    onStartUpdate: () -> Unit,
-) {
-    val colorScheme = NexioTheme.colorScheme
-    val onCard = colorScheme.onSurface
-    val body = prettyReleaseBody(release?.body.orEmpty())
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(start = 22.dp, end = 22.dp, top = 20.dp)
-        ) {
-            Text(
-                text = AboutStr.newVersionFound(),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = onCard,
-                maxLines = 1,
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = buildString {
-                        append(displayVersion(release?.tagName.orEmpty()))
-                        val date = release?.createdAt.orEmpty()
-                        if (date.isNotBlank()) append(" · ").append(date)
-                    },
-                    fontSize = 12.sp,
-                    letterSpacing = 0.4.sp,
-                    color = onCard.copy(alpha = 0.42f),
-                    maxLines = 1,
-                )
-                if (body.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(3.dp)
-                            .clip(CircleShape)
-                            .background(onCard.copy(alpha = 0.22f))
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = AboutStr.changelogItemCount(body.lineSequence().count { it.isNotBlank() }),
-                        fontSize = 12.sp,
-                        color = onCard.copy(alpha = 0.42f),
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Text(
-                    text = body.ifEmpty { AboutStr.updateHasNoNotes() },
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp,
-                    color = onCard.copy(alpha = 0.80f),
-                    maxLines = 9,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.8.dp)
-                    .background(onCard.copy(alpha = 0.10f))
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    enabled = interactive,
-                    onClick = onStartUpdate,
-                )
-                .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = AboutStr.startDownload(),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = NexioIcons.ChevronForward,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = colorScheme.primary
-            )
-        }
-    }
+private fun pressDragTransform(
+    width: Float,
+    height: Float,
+    pressProgress: Float,
+    offset: Offset,
+    density: Density,
+    stretchRatio: Float = 0.012f,
+    translationDamping: Float = 0.032f,
+    pressScaleDp: Float = 2f,
+): PressDragTransform {
+    val selfH = height.coerceAtLeast(1f)
+    val minDim = minOf(width, selfH).coerceAtLeast(1f)
+    val pressScale = 1f + with(density) { pressScaleDp.dp.toPx() } / selfH * pressProgress.coerceAtLeast(0f)
+    // 纵向参考高度取 0.6×短边：与 nexioui 一致，长条纵向拉伸才明显
+    val refY = minDim * 0.6f
+    val angle = atan2(offset.y, offset.x)
+    // 长条按 1f 归一：横纵惩罚都吃满，才拉得动
+    val penalty = 0.97f
+    return PressDragTransform(
+        scaleX = pressScale + stretchRatio * abs(cos(angle) * offset.x / minDim) * penalty,
+        scaleY = pressScale + stretchRatio * abs(sin(angle) * offset.y / refY) * penalty,
+        translationX = minDim * tanh(translationDamping * offset.x / minDim),
+        translationY = minDim * tanh(translationDamping * offset.y / minDim),
+    )
 }
-

@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.backup.BackupFileController
 import com.haooz.chedule.data.backup.BackupFileInfo
@@ -36,8 +36,10 @@ import com.haooz.chedule.data.backup.BackupResult
 import com.haooz.chedule.data.backup.NoopBackupFileController
 import com.haooz.chedule.data.backup.RestoreResult
 import com.haooz.chedule.data.backup.WebDavManager
+import com.haooz.chedule.data.backup.agendaItemsCountInBackup
 import com.haooz.chedule.data.backup.encodeBackupJson
 import com.haooz.chedule.data.backup.parseBackupPayload
+import com.haooz.chedule.data.backup.restoreFullBackup
 import com.haooz.chedule.data.backup.toJsonMap
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.model.TeachingWeekReorganization
@@ -52,8 +54,9 @@ import com.haooz.chedule.data.util.nowLocalDateTime
 import com.haooz.chedule.data.util.parseCompactStamp
 import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.i18n.CommonStr
-import com.haooz.chedule.ui.basic.OverlayDropdownMenu
+import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.pageTopExtra
+import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
@@ -67,7 +70,7 @@ import com.haooz.chedule.viewmodel.settingsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.todayIn
@@ -89,7 +92,7 @@ import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 
 /** 页面度量：与设置页同一套节奏，行内边距交给组件默认值。 */
@@ -124,6 +127,7 @@ object BackupCenterPrefs {
     private const val STORE = "backup_center"
     private const val KEY_SNAPSHOT = "snapshot_before_restore"
     private const val KEY_LAST_BACKUP = "last_backup_at"
+    private const val KEY_TARGET = "backup_target"
 
     private val prefs get() = AppStorage.store(STORE)
 
@@ -135,32 +139,28 @@ object BackupCenterPrefs {
         get() = prefs.getLong(KEY_LAST_BACKUP, 0L)
         set(value) = prefs.edit { putLong(KEY_LAST_BACKUP, value) }
 
+    /** 上次选的备份目标；页面每次打开沿用，不用重选。未设置过按本机。 */
+    internal var backupTarget: BackupTarget
+        get() = prefs.getString(KEY_TARGET, "").let { raw ->
+            BackupTarget.entries.firstOrNull { it.name == raw } ?: BackupTarget.Local
+        }
+        set(value) = prefs.edit { putString(KEY_TARGET, value.name) }
+
     /** 最近一次备份时间；组合期读它，备份完成后设置页入口摘要即时刷新。 */
-    private val lastBackupTick = mutableStateOf(0L)
+    private val lastBackupTick = mutableLongStateOf(0L)
 
     fun noteBackupNow() {
         val now = Clock.System.now().toEpochMilliseconds()
         lastBackupAt = now
-        lastBackupTick.value = now
+        lastBackupTick.longValue = now
     }
 
-    /** 设置页入口右侧摘要；从未备份时留空，调用方据此不显示。 */
-    fun lastBackupLabel(): String {
-        val at = lastBackupTick.value.takeIf { it > 0L } ?: lastBackupAt
-        if (at <= 0L) return ""
-        val days = (Clock.System.now().toEpochMilliseconds() - at) / 86_400_000L
-        return when {
-            days <= 0L -> BackupStr.backedUpToday()
-            days == 1L -> BackupStr.backedUpYesterday()
-            else -> BackupStr.backedUpDaysN(days)
-        }
-    }
 }
 
 // ── 记录模型 ────────────────────────────────────────────────
 
 /** 备份写到哪里。 */
-private enum class BackupTarget { Local, Cloud, Both }
+internal enum class BackupTarget { Local, Cloud, Both }
 
 /** 备份范围；云端固定全量，单课表只对本机有意义。 */
 private enum class BackupScope { All, Single }
@@ -333,7 +333,8 @@ private suspend fun applyPayload(
             }
 
             is BackupPayload.Full -> {
-                repository.importAllPreferences(payload.data)
+                // 与本机/云端同一入口：内部先过日历授权闸，再逐条把日程写回系统日历
+                restoreFullBackup(payload.data, repository)
                 onHolidayDataChanged()
             }
         }
@@ -358,13 +359,13 @@ private class BackupCenterState(
 ) {
     var records by mutableStateOf<List<BackupRecord>>(emptyList())
         private set
-    var localCount by mutableStateOf(0)
+    var localCount by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    var cloudCount by mutableStateOf(0)
+    var cloudCount by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     var scanning by mutableStateOf(true)
         private set
-    var lastSyncAt by mutableStateOf(webDav.lastSyncTime)
+    var lastSyncAt by mutableLongStateOf(webDav.lastSyncTime)
         private set
 
     /** 本机备份目录展示文本，以及是否已获得 SAF 长期授权。 */
@@ -380,17 +381,27 @@ private class BackupCenterState(
             bottomAction.busy = value
         }
 
-    var target by mutableStateOf(BackupTarget.Local)
+    var target by mutableStateOf(BackupCenterPrefs.backupTarget)
+        private set
     var backupScope by mutableStateOf(BackupScope.All)
     var scheduleName by mutableStateOf("")
     var expanded by mutableStateOf(false)
     var pendingRestore by mutableStateOf<PendingRestore?>(null)
     var pendingDelete by mutableStateOf<BackupRecord?>(null)
 
+    init {
+        // 上次选的「云端 / 两者」在云端未配置时退回本机：只影响本次展示，不覆盖用户的选择，
+        // 配好 WebDAV 后重新打开仍是上次那档。
+        if (target != BackupTarget.Local && !cloudReady) target = BackupTarget.Local
+        // 平台没有本机备份（桌面 / iOS 的空实现）时别停在「本机」，否则立即备份永远点不动
+        if (target == BackupTarget.Local && !localAvailable && cloudReady) target = BackupTarget.Cloud
+    }
+
     val localAvailable: Boolean get() = files !is NoopBackupFileController
     val cloudReady: Boolean get() = webDav.isConfigured()
     val canChooseBackupDirectory: Boolean get() = files.canChooseBackupDirectory()
-    val visibleRecords: List<BackupRecord> get() = if (expanded) records else records.take(HISTORY_PREVIEW)
+    val visibleRecords: List<BackupRecord> get() = records.take(HISTORY_PREVIEW)
+    val moreRecords: List<BackupRecord> get() = records.drop(HISTORY_PREVIEW)
 
     fun refresh() {
         scope.launch {
@@ -404,7 +415,7 @@ private class BackupCenterState(
             val cloudResult = if (cloudReady) {
                 webDav.listBackupsResult()
             } else {
-                Result.success(emptyList<BackupInfo>())
+                Result.success(emptyList())
             }
             val cloud = cloudResult.getOrDefault(emptyList()).map { it.toRecord() }
             backupDirLabel = dir.first
@@ -593,6 +604,7 @@ private class BackupCenterState(
             return
         }
         target = value
+        BackupCenterPrefs.backupTarget = value
         if (value != BackupTarget.Local) backupScope = BackupScope.All
     }
 }
@@ -607,7 +619,6 @@ fun BackupCenterScreen(
     onHolidayDataChanged: () -> Unit = {},
     bottomAction: BackupBottomActionState = remember { BackupBottomActionState() },
 ) {
-    val haptic = LocalHapticFeedback.current
     val appRouter = LocalAppRouter.current
     val scope = rememberCoroutineScope()
     val holidayCallback by rememberUpdatedState(onHolidayDataChanged)
@@ -674,11 +685,12 @@ fun BackupCenterScreen(
     val horizontalPadding = if (isTablet) Metrics.pageHorizontalTablet else Metrics.pageHorizontal
 
     Scaffold(topBar = {}) { paddingValues ->
+        val listState = rememberLazyListState()
         LazyColumn(
-            state = rememberLazyListState(),
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .overScrollVertical()
+                .scrollEdge(listState, scrollBehavior)
                 .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
                 .collapsibleTopInset(scrollBehavior)
                 .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier),
@@ -711,7 +723,7 @@ fun BackupCenterScreen(
                 SmallTitle(text = BackupStr.backupSection())
                 Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = BackupStr.targetSection(),
                             summary = when (state.target) {
                                 BackupTarget.Local -> BackupStr.targetLocalHint()
@@ -747,7 +759,7 @@ fun BackupCenterScreen(
                             liquidGlassBackdrop = liquidGlassBackdrop,
                             dropdownColors = dropdownColors,
                         )
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = BackupStr.backupModeLabel(),
                             summary = if (state.target == BackupTarget.Local) null else BackupStr.cloudOnlyFullMode(),
                             entry = DropdownEntry(
@@ -769,7 +781,7 @@ fun BackupCenterScreen(
                             liquidGlassBackdrop = liquidGlassBackdrop,
                             dropdownColors = dropdownColors,
                         )
-                        OverlayDropdownMenu(
+                        OptionDropdownMenu(
                             title = BackupStr.selectSchedule(),
                             summary = when {
                                 state.target != BackupTarget.Local -> BackupStr.fullBackupNoSelection()
@@ -822,6 +834,18 @@ fun BackupCenterScreen(
                                     onRestore = { state.requestRestore(record) },
                                     onDelete = { state.pendingDelete = record },
                                 )
+                            }
+                            // 超出预览的记录走卡片动画展开/收起，与课程提醒页同款 CardExpand
+                            CardExpand(visible = state.expanded && state.moreRecords.isNotEmpty()) {
+                                state.moreRecords.forEach { record ->
+                                    RecordRow(
+                                        record = record,
+                                        backdrop = liquidGlassBackdrop,
+                                        dropdownColors = dropdownColors,
+                                        onRestore = { state.requestRestore(record) },
+                                        onDelete = { state.pendingDelete = record },
+                                    )
+                                }
                             }
                         }
                         if (state.records.size > HISTORY_PREVIEW) {
@@ -916,7 +940,7 @@ private fun RecordRow(
     onRestore: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    OverlayDropdownMenu(
+    OptionDropdownMenu(
         title = record.title,
         summary = "${record.timestamp} · ${record.detail}",
         entry = DropdownEntry(
@@ -1014,6 +1038,7 @@ internal fun restoreSummary(
     }
     val names = fullScheduleNames(data.orEmpty())
     val current = currentNames.toSet()
+    val agendaCount = agendaItemsCountInBackup(data.orEmpty())
     return buildString {
         append("「").append(label).append("」\n")
         append(
@@ -1026,6 +1051,10 @@ internal fun restoreSummary(
         )
         append("\n")
         append(BackupStr.fullRestoreWarning())
+        if (agendaCount > 0) {
+            append("\n")
+            append(BackupStr.fullRestoreAgendaNoteN(agendaCount))
+        }
         append("\n\n")
         append(if (snapshotEnabled) BackupStr.snapshotNote() else BackupStr.noSnapshotNote())
     }

@@ -17,6 +17,7 @@ import com.haooz.chedule.data.WidgetWallpaperStore
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.i18n.AndroidWidgetStr
 import com.haooz.chedule.i18n.CommonStr
@@ -68,7 +69,7 @@ class TodayCourseWidgetProviderPad : AppWidgetProvider() {
         val monet = WidgetMonetColors.palette(context, dark)
 
         val currentWeek = repository.getLiveTeachingWeek()
-        val todayCourses = CourseReminderHelper.getTodayCourses(context)
+        val todayCourses = CourseReminderHelper.getTodayCourses()
 
         val calendar = Calendar.getInstance()
         val currentMinutes = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
@@ -93,13 +94,13 @@ class TodayCourseWidgetProviderPad : AppWidgetProvider() {
             CommonStr.weekdaySun()
         )
         // 今日/明日统一走 resolveDaySchedule：节假日末日例外按节次保留课程、调休按映射查课
-        val resolution = CourseReminderHelper.resolveDaySchedule(context, forTomorrow = showTomorrow)
+        val resolution = CourseReminderHelper.resolveDaySchedule(forTomorrow = showTomorrow)
         val targetWeek = resolution.displayWeek
         val targetCourses = resolution.courses
 
         val totalWeeks = repository.getTotalWeeks()
-        val lastWeekWithCourses = repository.getLastWeekWithCourses()
-        val isHoliday = currentWeek > totalWeeks || (currentWeek >= 1 && currentWeek > lastWeekWithCourses)
+        val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
+        val isHoliday = ScheduleWeekContent.isHoliday(currentWeek, totalWeeks, weeksWithContent)
 
         val titleText = if (showTomorrow) {
             AndroidWidgetStr.tomorrow()

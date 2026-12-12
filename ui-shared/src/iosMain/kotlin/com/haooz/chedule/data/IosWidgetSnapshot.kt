@@ -4,13 +4,15 @@ package com.haooz.chedule.data
 
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
+import com.haooz.chedule.data.platform.DisplayLang
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.util.CourseTimeSpan
 import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -67,10 +69,8 @@ object IosWidgetSnapshot {
     private fun queueRefresh() {
         if (!installed || refreshQueued) return
         refreshQueued = true
-        // 导出一律入队（含主线程调用方）：导入会一次性提交多个设置，内联导出会看到半成品状态并可能经 Swift 回调递归重入。
-        // ⚠ buildSnapshot 是「逐日 DayScheduleResolver + 排序 + 拼 JSON」重活，实测占主线程 ~190ms，
-        // 而 reschedule() 第一行就调到这里——切课表时与提醒重排一起卡死那一帧。计算与写盘都挪后台；
-        // Swift 侧 NativeCourseNotifier 用信号量串行写入，跨线程安全。
+        // 导出一律入队（含主线程调用方）：导入会一次性提交多个设置，内联导出会看到半成品并可能经 Swift 回调递归重入。
+        // buildSnapshot 是「逐日 DayScheduleResolver + 排序 + 拼 JSON」重活，计算与写盘都挪后台；Swift 侧用信号量串行写入，跨线程安全。
         dispatch_async(dispatch_get_global_queue(0L, 0u)) {
             try {
                 nativeWrite(buildSnapshot(CourseRepository.getInstance()))
@@ -93,10 +93,12 @@ object IosWidgetSnapshot {
         val today = now.toLocalDateTime(zone).date
         val holidays = HolidayManager.loadAllByYear()
         val totalWeeks = repository.getTotalWeeks()
-        val lastCourseWeek = repository.getLastWeekWithCourses()
+        // 与顶栏同一口径：只有首尾两端的空档算假期，学期中间整周没课不算
+        val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
 
         return buildJsonObject {
             put("schemaVersion", 1)
+            put("language", DisplayLang.tag)
             put("generatedAt", now.toEpochMilliseconds() / 1000.0)
             // Day +30 is included for tomorrow preview. Expire at the start of
             // that day so the last valid evening (+29) always has tomorrow data.
@@ -121,7 +123,9 @@ object IosWidgetSnapshot {
                         put("status", when {
                             resolution.displayWeek < 1 -> "notStarted"
                             resolution.isHolidayDate || resolution.displayWeek > totalWeeks ||
-                                resolution.displayWeek > lastCourseWeek -> "holiday"
+                                ScheduleWeekContent.isHoliday(
+                                    resolution.displayWeek, totalWeeks, weeksWithContent,
+                                ) -> "holiday"
                             else -> "normal"
                         })
                         putJsonArray("courses") { courses.forEach { add(it.second) } }

@@ -1,16 +1,35 @@
 /** 排班课表组件 - 显示排班视图中的日期列 */
 package com.haooz.chedule.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.holiday.TeachingWeekPosition
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.card.CardDefaults
+import com.haooz.nexioui.card.PressFeedbackType
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.softglass.shape.ContinuousCapsule
 
 internal fun shiftCoursesOnDate(
     allScheduleCourses: Map<String, List<Course>>,
@@ -113,9 +132,7 @@ fun ShiftDayColumn(
             (morningSections + afternoonSections + 1).takeIf { eveningSections > 0 }
         )
 
-        // ⚠ 不能用 `sortedSetOf`：它是 JVM 专有（kotlin.collections 里只有 JVM 有实现），
-        // 在 commonMain 里能编过 Android/JVM、编 iOS 才炸（2026-10-11 实测）。
-        // 用普通 Set 收集、最后统一排序，语义一致。
+        // sortedSetOf 是 JVM 专有，commonMain 编 iOS 会失败，故用普通 Set 收集后统一排序。
         val cuts = mutableSetOf(1)
         for ((_, course) in allCourses) {
             val s = course.startSection
@@ -165,6 +182,79 @@ fun ShiftDayColumn(
                     .height(cardHeight.dp)
                     .offset(y = y.dp)
             )
+        }
+    }
+}
+
+// ── 单元格：一格可能叠着多个课表的课，用主色色块 + 右下角圆点示意重叠 ──
+private val ShiftBlue = Color(0xFF2196F3)
+
+@Composable
+fun ShiftCell(
+    courses: List<Pair<String, Course>>,
+    isTablet: Boolean = false,
+    cardCornerRadius: Float = 10f,
+    onClick: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val isDark = isAppDarkTheme()
+
+    if (courses.isEmpty()) return
+
+    val isMulti = courses.size > 1
+    val accentColor = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.primary else ShiftBlue
+    val chipColor = accentColor.copy(alpha = if (isDark) 0.16f else 0.14f)
+    val textColor = accentColor.copy(alpha = if (isDark) 0.9f else 0.85f)
+
+    val effectiveCornerRadius = if (isTablet) (cardCornerRadius * 1.3f) else cardCornerRadius
+
+    Card(
+        modifier = modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+        cornerRadius = effectiveCornerRadius.dp,
+        insideMargin = PaddingValues(0.dp),
+        pressFeedbackType = PressFeedbackType.Sink,
+        showIndication = true,
+        colors = CardDefaults.defaultColors(
+            color = chipColor,
+            contentColor = NexioTheme.colorScheme.onSurface
+        ),
+        onClick = onClick
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+            ) {
+                courses.forEach { (scheduleName, _) ->
+                    Text(
+                        text = scheduleName,
+                        style = NexioTheme.textStyles.footnote1.copy(
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 14.sp
+                        ),
+                        color = textColor,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (isMulti) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(if (isTablet) 6.dp else 5.dp)
+                        .size(8.dp)
+                        .background(
+                            color = textColor,
+                            shape = ContinuousCapsule()
+                        )
+                )
+            }
         }
     }
 }

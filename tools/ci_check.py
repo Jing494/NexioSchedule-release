@@ -49,6 +49,9 @@ F_MAINSCHED = f"{J_SHARED}/ui/activities/classschedule/MainScheduleScreen.kt"
 F_SETTINGS = f"{J_SHARED}/ui/activities/setting/SettingsScreen.kt"
 F_SETTINGS_SEARCH = f"{J_SHARED}/ui/activities/setting/SettingsSearch.kt"
 F_REMSCREEN = f"{J_SHARED}/ui/activities/CourseReminderScreen.kt"
+# 上游 2.0 起「通知外观」（岛缩略态槽位 / 上课地点精简）搬进了独立的浮层面板，
+# 岛 B 区联动的判定点也跟着搬 —— 路径常量必须一起搬，否则守卫静默失效。
+F_REMAPPEARANCE = f"{J_SHARED}/ui/activities/ReminderAppearanceOverlay.kt"
 F_REMCONTROLLER = f"{J_CORE}/data/platform/ReminderController.kt"   # 1.7.x 起 data 层按职责拆子包
 F_UPDCHECK = f"{J_APP}/ui/utils/UpdateChecker.kt"
 F_UPDINST = f"{J_APP}/ui/utils/UpdateInstaller.kt"
@@ -158,7 +161,7 @@ CHECKS = [
     ),
     (
         "岛 B 区判定被设置页复用（不要裸读 prefs 各写一套）",
-        F_REMSCREEN,
+        F_REMAPPEARANCE,
         [r"effectiveInClassRightMode\("],
         [],
     ),

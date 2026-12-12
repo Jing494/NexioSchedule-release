@@ -27,7 +27,7 @@ fun LiquidNavigationRail(
     onTabSelected: (Int) -> Unit,
     backdrop: GlassBackdrop,
     isShiftMode: Boolean,
-    /** 屏幕圆角（px）；宿主注入，0 = 取不到 */
+    /** 屏幕圆角（px）；宿主从统一入口注入 */
     screenCornerRadiusPx: Float = 0f,
     modifier: Modifier = Modifier,
     onSidebarExpandedChange: ((Boolean) -> Unit)? = null,
@@ -81,6 +81,9 @@ fun LiquidNavigationRail(
     LaunchedEffect(TabletNavSideState.expanded) {
         onSidebarExpandedChange?.invoke(TabletNavSideState.expanded)
     }
+
+    // 展开 / 折叠、顶部胶囊都记在偏好里，重启不回默认
+    rememberTabletNavStatePersistence()
 
     TabletNavigation(
         items = items,

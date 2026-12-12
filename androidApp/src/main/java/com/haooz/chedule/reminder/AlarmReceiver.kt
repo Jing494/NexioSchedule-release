@@ -4,12 +4,12 @@ package com.haooz.chedule.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.haooz.chedule.data.repo.CourseRepository
-import com.haooz.chedule.data.holiday.HolidayCountdown
+import com.haooz.chedule.data.holiday.HolidayBlocks
+import com.haooz.chedule.data.holiday.HolidayEntry
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.ReturnDayReminder
-import com.haooz.chedule.data.holiday.HolidayEntry
+import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.AndroidNotifStr
@@ -18,6 +18,8 @@ import com.haooz.chedule.i18n.AppLanguage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
@@ -29,20 +31,33 @@ class AlarmReceiver : BroadcastReceiver() {
 
     /**
      * 放假提示正文：从放假日算起的剩余假期天数 + 复课日。
-     * 区间取 [HolidayCountdown] 的连续假期块 —— 与今日页假期倒计时同一套口径。
+     * 区间取 [HolidayBlocks] 的连续假期块。
      * 极端数据下查不到块时也退化为不带日期的短文案，不让它掉回「明日无课」。
      */
     private fun holidayStartMessage(
         entriesByYear: Map<Int, List<HolidayEntry>>,
         startDate: LocalDate,
     ): String {
-        val block = HolidayCountdown.holidayBlockAt(entriesByYear, startDate) ?: return AndroidNotifStr.noClassTomorrow()
+        val block = HolidayBlocks.holidayBlockAt(entriesByYear, startDate) ?: return AndroidNotifStr.noClassTomorrow()
         val resume = block.endDate.plusDays(1)
         val days = startDate.daysUntil(block.endDate) + 1L
-        return AndroidNotifStr.holidayResumeN(days, resume.monthNumber, resume.dayOfMonth)
+        return AndroidNotifStr.holidayResumeN(days, resume.month.number, resume.day)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val result = goAsync()
+        // 整条链路要发通知、可能还要经 Shizuku 改铃声，不能压在广播回调的主线程上
+        thread(name = "course-reminder-alarm") {
+            try {
+                handleAlarm(app, intent)
+            } finally {
+                result.finish()
+            }
+        }
+    }
+
+    private fun handleAlarm(context: Context, intent: Intent) {
         val type = intent.getIntExtra(CourseReminderHelper.EXTRA_REMINDER_TYPE, 0)
         NexioLog.d("CourseReminder", "AlarmReceiver: type=$type ${
             SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(
@@ -59,7 +74,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 val courseId = intent.getStringExtra(CourseReminderHelper.EXTRA_COURSE_ID) ?: ""
 
                 // 去重 ID 以当前课表为准：回查匹配课程重取节次/时间，避免改时间后旧闹钟与 checkPending 算出不同 dedupId 双发；回查失败退化用快照的 name+section+time。
-                val matchedEarly = CourseReminderHelper.getTodayCourses(context)
+                val matchedEarly = CourseReminderHelper.getTodayCourses()
                     .firstOrNull { it.id == courseId }
                 val dedupId = if (matchedEarly != null) {
                     val freshStart = CourseReminderHelper.getCourseStartTime(
@@ -72,7 +87,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
 
                 // 去重检查：如果该课程最近已发送过，跳过本次（避免闹钟触发后重新调度导致双发）
-                if (CourseReminderHelper.isPreClassSentRecently(context, dedupId)) {
+                if (CourseReminderHelper.isPreClassSentRecently(dedupId)) {
                     NexioLog.d("AlarmReceiver", "Pre-class notification already sent recently for $courseName, skipping")
                     CourseReminderHelper.onAlarmProcessed(context)
                     return
@@ -87,7 +102,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
                 // 关键：闹钟携带的是注册时刻的课程快照；课程可能被删/改时间教室/换课表换 ID，
                 // 直接照发会弹旧数据。一律以当前课表重新解析。
-                val matched = CourseReminderHelper.getTodayCourses(context)
+                val matched = CourseReminderHelper.getTodayCourses()
                     .firstOrNull { it.id == courseId }
                 if (matched == null) {
                     // 课表可能已变更（或闹钟没带 courseId）：全量重注册，清掉过期闹钟
@@ -123,7 +138,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 )
 
                 // 记录已发送，防止后续 startReminderService 重调度时重复发送
-                CourseReminderHelper.recordPreClassSent(context, dedupId)
+                CourseReminderHelper.recordPreClassSent(dedupId)
 
                 // 其余今日课程闹钟已在调度时注册，无需全量重装
                 CourseReminderHelper.onAlarmProcessed(context)
@@ -142,7 +157,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 val entriesByYear = HolidayManager.loadAllByYear()
                 // 只加载一次假期数据，课程解析与假期判定共用，避免重复读 prefs 且口径不一致
                 val resolution = CourseReminderHelper.resolveDaySchedule(
-                    context, tomorrow, repository, entriesByYear
+                    tomorrow, repository, entriesByYear
                 )
                 val tomorrowCourses = resolution.courses
 

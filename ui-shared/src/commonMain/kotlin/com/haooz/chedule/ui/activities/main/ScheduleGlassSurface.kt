@@ -16,14 +16,14 @@ import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.rememberSoftGlassSurface
 import com.haooz.softglass.glass.LiquidLens
 import com.haooz.softglass.glass.SoftGlassStyle
+import com.haooz.softglass.liquidClear
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.softglass.glass.untransformGlassOrigin
 import com.haooz.chedule.ui.navigation.LocalMainLayerTranslation
 
 /**
- * 卡片高光描边的一组口径
- * 注意：只动光照，不动折射 / 反射 / 边缘厚度 —— 那些是「同一块材质」的部分。
+ * 卡片高光描边的一组口径：只动光照，不动折射 / 反射 / 边缘厚度（属同一块材质）。
  */
 private const val CARD_LIGHT_INTENSITY = 0.8f
 private const val CARD_LIGHT_OPPOSITE = 0.45f
@@ -51,12 +51,12 @@ internal fun rememberScheduleGlassStyle(displayAppearance: AppearanceConfig): So
     val glassBlurPx = displayAppearance.cardBlurRadius
     val glassEdgePx = ScheduleSoftGlassStyle.edgeWidth * displayAppearance.cardEdgeThickness.scale
     val glassEdgeHighlight = displayAppearance.cardRim
-    // 液态玻璃档只换折射的绘制方式（shader 里换成液态位移场），其余口径与柔光玻璃逐项一致
+    // 液态档：折射换成位移场，调色换成清透口径
     val liquidRefraction = AppMaterialSettings.isLiquidTier()
     return remember(
         glassRefractionScale, glassBlurPx, glassEdgePx, glassEdgeHighlight, liquidRefraction,
     ) {
-        ScheduleSoftGlassStyle.copy(
+        val style = ScheduleSoftGlassStyle.copy(
             refractionScale = glassRefractionScale,
             liquidRefraction = liquidRefraction,
             liquidLens = CardLiquidLens,
@@ -68,6 +68,7 @@ internal fun rememberScheduleGlassStyle(displayAppearance: AppearanceConfig): So
             lightAngleRange = CARD_LIGHT_ANGLE_RANGE,
             edgeLightFalloff = CARD_LIGHT_FALLOFF,
         )
+        if (liquidRefraction) style.liquidClear() else style
     }
 }
 
@@ -95,14 +96,8 @@ internal fun rememberOverlayGlassStyle(scheduleGlassStyle: SoftGlassStyle): Soft
 }
 
 /**
- * 课表页的柔光采样源：网格卡片、分界带、落点遮罩共用同一实例。
- *
- * 只在外壳创建一次 —— `prepareSoftGlassBackdrop` 会烘焙一整座壁纸金字塔，多建一份就是
- * 双倍显存 + 一次全尺寸像素处理；共用实例也让两者的玻璃参数不可能漂移。
- * 样式与坐标变换做成绘制期读的 State，改外观参数不重建 surface。
- *
- * ⚠ 长按/交换浮层**不用**这里：浮层要能录到它下面的课程卡片，只能走实时录制层
- * （见 `CourseCard(glassBackdrop = ...)`）；两者共用 [rememberScheduleGlassStyle] 的样式。
+ * 课表页柔光采样源：网格卡片、分界带、落点遮罩共用同一实例。只在外壳创建一次（`prepareSoftGlassBackdrop` 烘焙整座壁纸金字塔）；
+ * 样式与坐标变换做成绘制期读的 State，改外观不重建 surface。长按/交换浮层用实时录制层（需录到下方卡片），不复用此静态源但共用样式。
  */
 @Composable
 internal fun rememberScheduleGlassSurface(

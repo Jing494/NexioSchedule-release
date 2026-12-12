@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -42,31 +43,34 @@ import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.ui.activities.main.PageMoreMenuState
-import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.chedule.ui.components.LocalChromeStartInset
+import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.tabletNavRailStartPadding
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.miuix.Text
+import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.LocalNativeTopBarHost
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.ArrowUpDown
+import com.haooz.nexioui.icon.extended.Background
+import com.haooz.nexioui.icon.extended.ConvertFile
+import com.haooz.nexioui.icon.extended.GridView
+import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.progressiveblurtopbar.NoStatusBarBlurReduction
+import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
+import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults.CollapsedHeight
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.platform.isRenderEffectSupported
-import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.basic.FastForward
-import com.haooz.nexioui.icon.extended.Background
-import com.haooz.nexioui.icon.extended.ConvertFile
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBar
-import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults.CollapsedHeight
-import com.haooz.nexioui.progressiveblurtopbar.NoStatusBarBlurReduction
-import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
-import com.haooz.nexioui.theme.NexioTheme
+import kotlin.math.roundToInt
 
 private val DAY_NAMES = listOf(
     CommonStr.weekdayMon, CommonStr.weekdayTue, CommonStr.weekdayWed, CommonStr.weekdayThu,
@@ -149,7 +153,6 @@ fun ScheduleTopBar(
     onOpenSwitchSchedule: () -> Unit,
     onJumpWeek: () -> Unit = {},
     onEnterCustomize: () -> Unit = {},
-    onCourseManage: () -> Unit = {},
     isTablet: Boolean = false,
     isShiftMode: Boolean = false,
     liquidGlassBackdrop: GlassBackdrop?,
@@ -163,6 +166,13 @@ fun ScheduleTopBar(
     // 上报顶栏材质透明度，供「更多」控件同步渐显渐隐
     onMoreMaterial: (Float) -> Unit = {},
     onMoreExpand: () -> Unit = {},
+    /** 主 tab 的翻页状态；顶栏横滑驱动它。null（平板 / 班次）时只拦纵向。 */
+    mainTabSwipe: PageSwitchState? = null,
+    /** 顶栏横滑松手后的落点页。 */
+    onMainTabSwipeEnd: (Int) -> Unit = {},
+    /** 当前视图；平板右上角的切换按钮读它。 */
+    scheduleViewMode: ScheduleViewMode = ScheduleViewMode.WEEK,
+    onScheduleViewModeChange: (ScheduleViewMode) -> Unit = {},
 ) {
     if (!visible || liquidGlassBackdrop == null) return
 
@@ -192,6 +202,17 @@ fun ScheduleTopBar(
 
     ProgressiveBlurTopBar(
         backdrop = liquidGlassBackdrop,
+        // 顶栏独占命中：横划切主 tab、上下滑不滚内容，页内翻周只在内容区。
+        // 只在手机端挂（mainTabSwipe 非空）：平板的切页入口是侧栏 / 顶栏胶囊，
+        // 顶栏一旦挂上独占命中的节点，就会把同位置的下层节点从命中路径里踢掉。
+        modifier = if (mainTabSwipe != null) {
+            Modifier.topBarPageDrag(
+                state = mainTabSwipe,
+                onGestureEnd = onMainTabSwipeEnd,
+            )
+        } else {
+            Modifier
+        },
         height = topBarHeight,
         topInsetAdjustment = nativeBarInset,
         resampleKey = blurResampleKey,
@@ -214,6 +235,16 @@ fun ScheduleTopBar(
                     showLargeTitle = false,
                     titleStartAligned = isTablet,
                     titleModifier = titleRailPadding.then(titleEndModifier),
+                    // 标题即「跳转周数」入口：右侧带下拉箭头，整块可点
+                    onTitleClick = onJumpWeek,
+                    titleTrailing = {
+                        Icon(
+                            imageVector = NexioIcons.Basic.ArrowUpDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(width = 9.dp, height = 14.dp),
+                            tint = NexioTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        )
+                    },
                     scrollBehavior = scrollBehavior,
                     materialState = material,
                     // 平板左上角留给标题，天气只在手机显示
@@ -229,21 +260,35 @@ fun ScheduleTopBar(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (isTablet) {
-                                // 平板的切换课表/课程管理已在侧栏，右上角放跳转周数 + 课表外观
-                                IconButton(
-                                    onClick = onJumpWeek,
-                                    backdrop = liquidGlassBackdrop,
-                                    icon = NexioIcons.Basic.FastForward,
-                                    contentDescription = SchedStr.jumpToWeek(),
-                                    iconSize = 23.dp,
-                                    backdropAlpha = backdropAlpha,
-                                    shadowAlpha = shadowAlpha,
-                                )
+                                // 平板的切换课表/课程管理已在侧栏；跳转周数改成点标题，
+                                // 右上角留「课表外观」和「周 / 时间轴」切换
                                 IconButton(
                                     onClick = onEnterCustomize,
                                     backdrop = liquidGlassBackdrop,
                                     icon = NexioIcons.Background,
                                     contentDescription = SchedStr.scheduleAppearance(),
+                                    iconSize = 23.dp,
+                                    backdropAlpha = backdropAlpha,
+                                    shadowAlpha = shadowAlpha,
+                                )
+                                IconButton(
+                                    onClick = {
+                                        onScheduleViewModeChange(
+                                            if (scheduleViewMode == ScheduleViewMode.WEEK) {
+                                                ScheduleViewMode.TIMELINE
+                                            } else {
+                                                ScheduleViewMode.WEEK
+                                            }
+                                        )
+                                    },
+                                    backdrop = liquidGlassBackdrop,
+                                    icon = NexioIcons.GridView,
+                                    contentDescription =
+                                        if (scheduleViewMode == ScheduleViewMode.WEEK) {
+                                            SchedStr.viewAsTimeline()
+                                        } else {
+                                            SchedStr.viewAsWeek()
+                                        },
                                     iconSize = 23.dp,
                                     backdropAlpha = backdropAlpha,
                                     shadowAlpha = shadowAlpha,
@@ -419,8 +464,7 @@ private fun Modifier.dayOfWeekTopPadding(
     } else {
         CollapsedHeight.roundToPx() + statusBarPx
     }
-    val noTopStatusBar = verticalBarEdge
-    val gapPx = if (noTopStatusBar || statusBarPx > 0) 0 else 40.dp.roundToPx()
+    val gapPx = if (verticalBarEdge || statusBarPx > 0) 0 else 40.dp.roundToPx()
     val top = statusBarPx + measuredBarPx + gapPx
     val placeable = measurable.measure(constraints)
     layout(placeable.width, placeable.height + top) {

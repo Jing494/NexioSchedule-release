@@ -1,12 +1,14 @@
 package com.haooz.chedule.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -27,11 +29,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.i18n.TimeCfgStr
 import com.haooz.chedule.i18n.orDefaultName
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.components.pageTopExtra
+import com.haooz.chedule.ui.components.rememberDatePickerColumnWidths
 import com.haooz.chedule.ui.utils.ShiftModeRequest
 import com.haooz.chedule.i18n.SettingsStr
 import com.haooz.nexioui.cardexpand.CardExpand
@@ -65,8 +69,8 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 
 /** 课程表（二级页）。 */
 @Composable
@@ -79,6 +83,9 @@ fun ScheduleSettingsScreen(router: AppRouter) {
     val totalWeeks by viewModel.totalWeeks.collectAsState()
     val currentWeek by viewModel.currentWeek.collectAsState()
     val isSemesterStarted by viewModel.isSemesterStarted.collectAsState()
+    val weeksWithContent by viewModel.weeksWithContent.collectAsState()
+    // 与顶栏同一口径：学期内这一周没有任何课程/日程就算放假，而不是只看「超出总周数」
+    val isHoliday = ScheduleWeekContent.isHoliday(currentWeek, totalWeeks, weeksWithContent)
     val classStartTime by viewModel.classStartTime.collectAsState()
     val smartWeekend by settingsViewModel.smartWeekend.collectAsState()
     val showNonCurrentWeek by settingsViewModel.showNonCurrentWeek.collectAsState()
@@ -126,12 +133,30 @@ fun ScheduleSettingsScreen(router: AppRouter) {
         ?.takeIf { it.showsNativeTabBar && !isTablet }
         ?.bottomBarInset?.toFloat()?.dp
 
+    // 列表状态提到外壳：滚动中要给顶栏采样层补录，静止后不再录
+    val listState = rememberLazyListState()
+
     DocumentPageScaffold(
         title = SettingsStr.scheduleSettings(),
         onBack = { router.popBack() },
+        // 右侧取值 / 弹窗把手 / 作息名变化才重录，否则静止也会逐帧录整页
+        recordKey = remember(
+            totalWeeks, currentWeek, isSemesterStarted, classStartTime, smartWeekend,
+            showNonCurrentWeek, isShiftMode, timeConfig,
+            showStartDateDialog, showCurrentWeekDialog, showTotalWeeksDialog,
+            showSectionPicker, showShiftModeConfirmDialog, showNewSemesterDialog,
+        ) {
+            listOf(
+                totalWeeks, currentWeek, isSemesterStarted, classStartTime, smartWeekend,
+                showNonCurrentWeek, isShiftMode, timeConfig,
+                showStartDateDialog, showCurrentWeekDialog, showTotalWeeksDialog,
+                showSectionPicker, showShiftModeConfirmDialog, showNewSemesterDialog,
+            )
+        },
+        mustRecord = remember(listState) { { listState.isScrollInProgress } },
     ) { scrollBehavior, backdrop ->
+        // 弹窗采样层由 DocumentPageScaffold 统一判定（平板右栏会给整页那份），这里直接用 backdrop。
         Scaffold(topBar = {}) { paddingValues ->
-            val listState = rememberLazyListState()
             val scrollBehaviorModifier = remember(scrollBehavior) {
                 Modifier
                     .collapsibleTopInset(scrollBehavior)
@@ -142,7 +167,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
                 modifier = Modifier
                     .then(scrollBehaviorModifier)
                     .fillMaxSize()
-                    .overScrollVertical()
+                    .scrollEdge(listState, scrollBehavior)
                     .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove),
                 contentPadding = PaddingValues(
                     start = tabletHorizontalPadding,
@@ -186,7 +211,7 @@ fun ScheduleSettingsScreen(router: AppRouter) {
                                     Text(
                                         text = when {
                                             !isSemesterStarted -> SettingsStr.notStarted()
-                                            currentWeek > totalWeeks -> SettingsStr.onBreak()
+                                            isHoliday -> SettingsStr.onBreak()
                                             else -> CommonStr.weekN(currentWeek)
                                         },
                                         fontSize = 14.5.sp,
@@ -524,42 +549,53 @@ fun ScheduleSettingsScreen(router: AppRouter) {
                             tempDay = maxDaysInMonth
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        NumberPicker(
-                            value = tempYear,
-                            onValueChange = { tempYear = it },
-                            range = minOf(2024, tempYearInit)..maxOf(2030, tempYearInit),
-                            visibleItemCount = 3,
-                            itemHeight = 60.dp,
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val yearRange = minOf(2024, tempYearInit)..maxOf(2030, tempYearInit)
+                        val pickerWidths = rememberDatePickerColumnWidths(
+                            yearLabels = yearRange.map { SettingsStr.yearN(it) },
+                            monthLabels = (1..12).map { SettingsStr.monthN(it) },
+                            dayLabels = (1..31).map { CommonStr.dateN(it) },
                             textStyle = NexioTheme.textStyles.title2,
-                            modifier = Modifier.weight(1f),
+                            availableWidth = maxWidth,
                         )
-                        NumberPicker(
-                            value = tempMonth,
-                            onValueChange = { tempMonth = it },
-                            range = 1..12,
-                            visibleItemCount = 3,
-                            itemHeight = 60.dp,
-                            label = { SettingsStr.monthN(it) },
-                            wrapAround = true,
-                            textStyle = NexioTheme.textStyles.title2,
-                            modifier = Modifier.weight(1f),
-                        )
-                        NumberPicker(
-                            value = tempDay,
-                            onValueChange = { tempDay = it },
-                            range = 1..maxDaysInMonth,
-                            visibleItemCount = 3,
-                            itemHeight = 60.dp,
-                            label = { CommonStr.dateN(it) },
-                            wrapAround = true,
-                            textStyle = NexioTheme.textStyles.title2,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            NumberPicker(
+                                value = tempYear,
+                                onValueChange = { tempYear = it },
+                                range = yearRange,
+                                visibleItemCount = 3,
+                                itemHeight = 60.dp,
+                                label = { SettingsStr.yearN(it) },
+                                textStyle = NexioTheme.textStyles.title2,
+                                modifier = Modifier.width(pickerWidths[0]),
+                            )
+                            NumberPicker(
+                                value = tempMonth,
+                                onValueChange = { tempMonth = it },
+                                range = 1..12,
+                                visibleItemCount = 3,
+                                itemHeight = 60.dp,
+                                label = { SettingsStr.monthN(it) },
+                                wrapAround = true,
+                                textStyle = NexioTheme.textStyles.title2,
+                                modifier = Modifier.width(pickerWidths[1]),
+                            )
+                            NumberPicker(
+                                value = tempDay,
+                                onValueChange = { tempDay = it },
+                                range = 1..maxDaysInMonth,
+                                visibleItemCount = 3,
+                                itemHeight = 60.dp,
+                                label = { CommonStr.dateN(it) },
+                                wrapAround = true,
+                                textStyle = NexioTheme.textStyles.title2,
+                                modifier = Modifier.width(pickerWidths[2]),
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier

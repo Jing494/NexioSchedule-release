@@ -1,16 +1,16 @@
 package com.haooz.chedule.ui.utils
 
+import com.haooz.chedule.data.backup.toJsonMap
 import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.model.TeachingWeekReorganization
-import com.haooz.chedule.data.model.TimeRoutine
 import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.i18n.MiscStr
 
 // 分享/导出课表的**数据契约**：组装（写出）与解析（读入）两半。
-// ⚠ 「导入 / 导出」两条路必须**成对改**：字段名动一处，两边都要动。
+// 导入与导出两条路成对改：字段名动一处，两边都要动。
 
 // ── 1. 组装侧：CourseRepository → 分享/导出 JSON Map ──────────────
 
@@ -56,13 +56,16 @@ fun buildShareScheduleMap(
         "evening" to evening,
         "section_names" to timeConfig.sectionNames,
     )
-    // times 只带当天生效那套（旧版本靠它渲染）；routines 带全部作息，导入后按日期自动切换
+    // times 只带当天生效那套；routines 带全部作息，导入后按日期自动切换。
+    // 作息必须显式转成字段 Map 再传输：data class 交给 JSON 编码器会被写成
+    // "TimeRoutine(id=..)" 这样的字符串，服务端按对象校验会整批丢弃，
+    // 连带作息里的 specialBlocks（特殊课程）一起丢失。
     return buildShareSchedulePayload(
         scheduleName = scheduleName,
         settings = settings,
         times = times,
         courses = courses,
-        routines = timeConfig.safeRoutines,
+        routines = timeConfig.safeRoutines.map { it.toJsonMap() },
         holiday = HolidayManager.exportBackupDataFor(scheduleName),
     )
 }
@@ -80,7 +83,7 @@ fun courseToShareMap(course: Course): Map<String, Any?> = buildMap {
     put("customEndTime", course.customEndTime)
     put("colorRes", course.colorRes)
     putAll(shareCourseWeekFields(course))
-    // 备注是后加的字段：没有备注就不写，旧版本导入方看到的载荷与以前逐字一致
+    // 备注为空时不写该字段。
     if (course.note.isNotEmpty()) put("note", course.note)
     if (course.weekNotes.isNotEmpty()) {
         put("weekNotes", course.weekNotes.mapKeys { it.key.toString() })
@@ -92,14 +95,14 @@ fun buildShareSchedulePayload(
     settings: Map<String, Any>,
     times: Map<String, Any>,
     courses: List<Course>,
-    routines: List<TimeRoutine> = emptyList(),
+    routines: List<Map<String, Any?>> = emptyList(),
     holiday: Map<String, Any>? = null,
 ): Map<String, Any> = buildMap {
     put("schedule_name", scheduleName)
     put("settings", settings)
     put("times", times)
     put("courses", courses.map(::courseToShareMap))
-    // 全套作息（夏令时/冬令时）。旧版本忽略这个字段，仍按 times 建单作息
+    // 全套作息（夏令时/冬令时）。
     put("routines", routines)
     if (holiday != null) put("holiday", holiday)
 }

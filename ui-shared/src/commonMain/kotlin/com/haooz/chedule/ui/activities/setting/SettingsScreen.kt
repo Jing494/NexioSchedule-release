@@ -1,6 +1,6 @@
 package com.haooz.chedule.ui.activities.setting
 
-// ⚠ 本文件不得出现 android.* / androidx.activity / androidx.core；平台能力做成注入参数。
+// 本文件不引入 android.* / androidx.activity / androidx.core；平台能力做成注入参数。
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,6 +73,7 @@ import com.haooz.chedule.data.platform.ReminderController
 import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.model.TimeConfig
 import com.haooz.chedule.data.holiday.HolidayEntry
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.lengthOfMonth
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.util.todayLocalDate
@@ -80,6 +84,7 @@ import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
+import com.haooz.chedule.ui.theme.LocalMonetColorEnabled
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.LocalHostNavigation
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -95,6 +100,7 @@ import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.ShiftViewModel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.datetime.number
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -120,8 +126,8 @@ import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.nexioui.checkboxpreference.CheckboxLocation
 import com.haooz.nexioui.checkboxpreference.CheckboxPreference
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.softglass.backdrop.GlassBackdrop
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -133,7 +139,7 @@ internal fun parseDate(dateStr: String): Triple<Int, Int, Int> {
     } catch (_: Exception) {
         // kotlinx-datetime 替代 JVM 的 java.util.Calendar
         val d = todayLocalDate()
-        Triple(d.year, d.monthNumber, d.dayOfMonth)
+        Triple(d.year, d.month.number, d.day)
     }
 }
 
@@ -163,9 +169,6 @@ private fun SettingsEntryRow(
         label = "settingsEntryRotation",
     )
     val interactionSource = remember { MutableInteractionSource() }
-    // 按住不放：MiuixIndication 只认 PressInteraction，位置不参与绘制。
-    // 选中行自己也是可点的：真实点击的 Release 会把按压态清掉，而 selected 没变、
-    // 本 effect 不会重启 —— 所以松手后要补一次按下，否则点一下当前项高亮就没了。
     LaunchedEffect(selected) {
         if (!selected) return@LaunchedEffect
         var press = PressInteraction.Press(Offset.Zero)
@@ -237,7 +240,7 @@ private fun SettingsEntryRow(
     }
 }
 
-/** 设置入口图标底板：28dp 方块 + 8dp 连续圆角，底色取色板（莫奈取色时统一 primary）。 */
+/** 设置入口图标底板 */
 @Composable
 internal fun SettingsEntryIcon(accent: Color, content: @Composable (Color) -> Unit) {
     val resolver = rememberSettingsAccentResolver()
@@ -253,7 +256,7 @@ internal fun SettingsEntryIcon(accent: Color, content: @Composable (Color) -> Un
     }
 }
 
-/** 矢量图标。 */
+/** 矢量图标 */
 @Composable
 internal fun VectorEntryIcon(imageVector: ImageVector, accent: Color) {
     SettingsEntryIcon(accent) { tint ->
@@ -266,7 +269,7 @@ internal fun VectorEntryIcon(imageVector: ImageVector, accent: Color) {
     }
 }
 
-/** composeResources 里的自定义图标。 */
+/** composeResources 里的自定义图标 */
 @Composable
 internal fun DrawableEntryIcon(resource: DrawableResource, accent: Color) {
     SettingsEntryIcon(accent) { tint ->
@@ -279,13 +282,13 @@ internal fun DrawableEntryIcon(resource: DrawableResource, accent: Color) {
     }
 }
 
-/** 课程表图标。 */
+/** 课程表图标 */
 @Composable
 internal fun ScheduleSettingsIcon() {
     VectorEntryIcon(NexioIcons.Months, SettingsAccents.Blue)
 }
 
-/** 课程提醒图标。 */
+/** 课程提醒图标 */
 @Composable
 internal fun CourseReminderIcon() {
     DrawableEntryIcon(Res.drawable.ic_settings_reminders, SettingsAccents.Red)
@@ -302,23 +305,34 @@ internal fun ReminderTestIcon() {
     VectorEntryIcon(NexioIcons.Promotions, SettingsAccents.Blue)
 }
 
-/** 桌面小部件图标。 */
+/** 桌面小部件图标 */
 @Composable
 internal fun HomeScreenWidgetIcon() {
     VectorEntryIcon(NexioIcons.All, SettingsAccents.Green)
 }
 
-/** AI 功能图标：白底 + 灰色描边 + 彩色渐变图形。 */
+/** AI 功能图标 */
 @Composable
 internal fun AiFeaturesIcon() {
+    val iconPath = remember { PathParser().parsePathString(AiIconPathData).toPath() }
+    if (LocalMonetColorEnabled.current) {
+        SettingsEntryIcon(SettingsAccents.Orange) { tint ->
+            AiGlyph(iconPath) { path -> drawPath(path, color = tint) }
+        }
+    } else {
+        BrandAiTile(iconPath)
+    }
+}
+
+/** 关掉莫奈时的品牌版：白底 + 灰色描边 + 橙蓝渐变。 */
+@Composable
+private fun BrandAiTile(iconPath: Path) {
     val shape = remember { ContinuousRoundedRectangle(8.dp) }
     val outline = if (isAppDarkTheme()) {
         Color.White.copy(alpha = 0.16f)
     } else {
         NexioTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     }
-    // 渐变坐标按 1024 视口路径空间给出（对齐圆形轮廓 bounds）：Canvas 做了 scale，
-    // 若用默认 size 取终点，渐变只覆盖左上角极小区域，整枚图标会渲染成最后一种颜色
     val gradient = Brush.linearGradient(
         colors = listOf(
             Color(0xFFFF6A00),
@@ -329,8 +343,6 @@ internal fun AiFeaturesIcon() {
         start = Offset(97f, 97f),
         end = Offset(926f, 926f),
     )
-    // 渐变着色不支持直接套在 painter 上，按原始 1024 视口路径手绘
-    val iconPath = remember { PathParser().parsePathString(AiIconPathData).toPath() }
     Box(
         modifier = Modifier
             .size(28.dp)
@@ -338,12 +350,16 @@ internal fun AiFeaturesIcon() {
             .border(0.5.dp, outline, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(24.dp)) {
-            val factor = size.width / 1024f
-            scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
-                drawPath(iconPath, brush = gradient)
-            }
-        }
+        AiGlyph(iconPath) { path -> drawPath(path, brush = gradient) }
+    }
+}
+
+/** 按原始 1024 视口绘制 AI 图形；着色方式由调用方决定（单色 / 渐变）。 */
+@Composable
+private fun AiGlyph(path: Path, draw: DrawScope.(Path) -> Unit) {
+    Canvas(modifier = Modifier.size(24.dp)) {
+        val factor = size.width / 1024f
+        scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) { draw(path) }
     }
 }
 
@@ -447,8 +463,13 @@ fun SettingsScreen(
     /** 是否显示「桌面小部件」入口（鸿蒙无小组件能力）。 */
     showWidgetEntry: Boolean = true,
     /**
+     * 本机应用商店是否已上架本应用（Android 按机型判定）。
+     * 只影响搜索索引：未上架时「应用商店更新」那行不渲染，索引里也不该出现。
+     */
+    canOpenAppStore: () -> Boolean = { false },
+    /**
      * 是否显示「排班模式」入口。
-     * ⚠ 传 false 时 `isShiftMode` 必为 false，只需挡「进入」两处，「退出」也一并挡掉以防状态被外部置起。
+     * 传 false 时 isShiftMode 必为 false；进入与退出两处都挡，防止状态被外部置起。
      */
     /** 非 null 时入口交给平板右栏局部栈；手机端走全局路由。 */
     onOpenRoute: ((AppRoute) -> Unit)? = null,
@@ -458,10 +479,15 @@ fun SettingsScreen(
     showSearch: Boolean = true,
     /** 直接指定列表顶部内边距。 */
     listTopPaddingOverride: Dp? = null,
+    /** 由外壳持有，滚动中给采样层补录用 */
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val totalWeeks by viewModel.totalWeeks.collectAsState()
     val currentWeek by viewModel.currentWeek.collectAsState()
     val isSemesterStarted by viewModel.isSemesterStarted.collectAsState()
+    val weeksWithContent by viewModel.weeksWithContent.collectAsState()
+    // 与顶栏同一口径：这一周没有任何课程/日程就算放假，而不是只看「超出总周数」
+    val isHoliday = ScheduleWeekContent.isHoliday(currentWeek, totalWeeks, weeksWithContent)
     val classStartTime by viewModel.classStartTime.collectAsState()
     val scheduleNames by scheduleViewModel.scheduleNames.collectAsState()
     // 不可在 forEach 内 collectAsState：remember 槽位会随课表增删错位
@@ -494,6 +520,7 @@ fun SettingsScreen(
             // iOS 走 App Store 更新：入口整个不渲染（平板左栏也要挡）
             showUpdateSettings = showUpdateSettings,
             showWidgetEntry = showWidgetEntry,
+            canOpenAppStore = canOpenAppStore,
         )
         return
     }
@@ -510,6 +537,9 @@ fun SettingsScreen(
     val searchQuery = search.query
     val searchExpanded = search.expanded
     val searchEnabled = showSearch && !isShiftMode
+    // 设备静态能力：查一次即可，不必每敲一个字都去问系统
+    val islandCapable = remember { isIslandSupported() }
+    val appStoreCapable = remember { canOpenAppStore() }
     // 点开搜索框时收起大标题（与教务导入页同一交互）
     LaunchedEffect(searchExpanded) {
         if (searchExpanded) settingsScrollBehavior?.collapse() else search.query = ""
@@ -518,7 +548,6 @@ fun SettingsScreen(
     Scaffold(
         topBar = {}
     ) { paddingValues ->
-        val listState = rememberLazyListState()
         // 折叠高度在布局阶段补齐，避免组合期读 currentHeightPx 导致动画每帧重组
         val scrollBehaviorModifier = remember(settingsScrollBehavior) {
             settingsScrollBehavior?.let {
@@ -527,7 +556,18 @@ fun SettingsScreen(
                     .nestedScroll(it.nestedScrollConnection)
             } ?: Modifier
         }
-        val searchResults = if (searchExpanded) searchSettings(searchQuery) else emptyList()
+        val searchResults = if (searchExpanded) {
+            // 索引按本机可见性现算：只搜得到这台机器上真的有的设置项
+            searchSettings(
+                searchQuery,
+                settingsSearchIndexFor(
+                    showUpdate = showUpdateSettings,
+                    showWidget = showWidgetEntry,
+                    appStoreListed = appStoreCapable,
+                    islandSupported = islandCapable,
+                ),
+            )
+        } else emptyList()
         // 搜索时设置项整体淡出，让位给结果层
         val contentAlpha by animateFloatAsState(
             targetValue = if (searchExpanded) 0f else 1f,
@@ -555,14 +595,12 @@ fun SettingsScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .overScrollVertical()
+                .scrollEdge(listState, settingsScrollBehavior)
                 .scrollEndHaptic(
                     hapticFeedbackType = HapticFeedbackType.TextHandleMove
                 )
                 .graphicsLayer { alpha = contentAlpha }
-                // 采样连接必须最贴近列表：顺序与备份页 / 节假日页一致。
-                // 反了（nestedScroll 在外、overScroll 在内）会让越界拉伸算进 consumed，
-                // 把 contentOffset 顶成正值，之后要先把这截「还清」材质才亮 —— 就是「滑挺远才出玻璃」。
+                // 顺序固定：scrollEdge 在外、nestedScroll 最贴近列表，与备份页 / 节假日页一致。
                 .then(scrollBehaviorModifier),
             contentPadding = PaddingValues(
                 start = tabletHorizontalPadding,
@@ -577,7 +615,7 @@ fun SettingsScreen(
                     !isSemesterStarted -> SettingsStr.scheduleSettingsIdleSummary(
                         classStartTime, SettingsStr.notStarted(), totalWeeks
                     )
-                    currentWeek > totalWeeks -> SettingsStr.scheduleSettingsIdleSummary(
+                    isHoliday -> SettingsStr.scheduleSettingsIdleSummary(
                         classStartTime, SettingsStr.onBreak(), totalWeeks
                     )
                     else -> SettingsStr.scheduleSettingsSummary(

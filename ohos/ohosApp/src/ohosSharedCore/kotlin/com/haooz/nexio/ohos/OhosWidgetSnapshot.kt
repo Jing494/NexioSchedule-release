@@ -8,6 +8,7 @@ import com.haooz.chedule.data.platform.AppFiles
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.repo.DayScheduleResolver
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.util.CourseTimeSpan
@@ -17,7 +18,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
+import kotlinx.datetime.number
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -37,13 +39,9 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * 桌面小组件的数据快照。
  *
- * 卡片的 UI 跑在**桌面进程**里（ArkTS 卡片，不能跑 Compose，也读不到 Kotlin 对象），
- * 所以数据必须先落成沙箱里的 JSON：Kotlin 负责算（周次、节假日、调休、课程时间），
- * `CourseWidgetAbility` / 入口 Ability 负责把它塞进 `formBindingData`。
- *
- * 为什么放「绝对时间戳」而不是「N 分钟之后」：`updateDuration` 最快 30 分钟一次，
- * 卡片拿到的是上一次的快照；卡片自己按 `Date.now()` 过滤已结束的课，
- * 跨零点后也不会继续显示昨天的课。
+ * 卡片 UI 跑在桌面进程（ArkTS，不能跑 Compose 或读 Kotlin 对象），数据须先落成沙箱 JSON：
+ * Kotlin 负责算（周次、节假日、调休、课程时间），`CourseWidgetAbility` / 入口 Ability 塞进 `formBindingData`。
+ * 用绝对时间戳而非「N 分钟后」：`updateDuration` 最快 30 分钟一次，卡片拿到的是旧快照，需按 `Date.now()` 自行过滤已结束的课（跨零点也不显示昨天的）。
  */
 internal object OhosWidgetSnapshot {
 
@@ -76,16 +74,16 @@ internal object OhosWidgetSnapshot {
         val today = now.toLocalDateTime(zone).date
         val holidays = HolidayManager.loadAllByYear()
         val totalWeeks = repository.getTotalWeeks()
-        val lastCourseWeek = repository.getLastWeekWithCourses()
+        val weeksWithContent = ScheduleWeekContent.weeksWithContent(repository)
 
-        val todayBlock = resolveDay(today, repository, holidays, zone, totalWeeks, lastCourseWeek)
+        val todayBlock = resolveDay(today, repository, holidays, zone, totalWeeks, weeksWithContent)
         val tomorrowBlock = resolveDay(
             today.plus(DatePeriod(days = 1)),
             repository,
             holidays,
             zone,
             totalWeeks,
-            lastCourseWeek,
+            weeksWithContent,
         )
 
         // 与安卓同一条「次日提醒」规则：开关开着、到了提醒时间、今天的课上完了 → 卡片改显示明天
@@ -120,14 +118,15 @@ internal object OhosWidgetSnapshot {
         holidays: Map<Int, List<HolidayEntry>>,
         zone: TimeZone,
         totalWeeks: Int,
-        lastCourseWeek: Int,
+        weeksWithContent: Set<Int>,
     ): DayBlock {
         val resolution = DayScheduleResolver.resolveDaySchedule(date, repository, holidays)
         val status = when {
             resolution.displayWeek < 1 -> "notStarted"
-            resolution.isHolidayDate ||
-                resolution.displayWeek > totalWeeks ||
-                resolution.displayWeek > lastCourseWeek -> "holiday"
+            resolution.isHolidayDate || resolution.displayWeek > totalWeeks ||
+                ScheduleWeekContent.isHoliday(
+                    resolution.displayWeek, totalWeeks, weeksWithContent,
+                ) -> "holiday"
             else -> "normal"
         }
         val courses = if (status == "normal") {
@@ -140,8 +139,8 @@ internal object OhosWidgetSnapshot {
             week = resolution.displayWeek,
             weekday = weekdayText(date.dayOfWeek.isoDayNumber),
             status = status,
-            month = date.monthNumber,
-            day = date.dayOfMonth,
+            month = date.month.number,
+            day = date.day,
             courses = courses,
         )
     }

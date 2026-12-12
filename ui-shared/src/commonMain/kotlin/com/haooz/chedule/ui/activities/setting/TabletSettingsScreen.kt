@@ -50,6 +50,7 @@ import com.haooz.chedule.ui.components.tabletNavExpandedWidthDp
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.navigation.AboutRoute
 import com.haooz.chedule.ui.navigation.AiEduImportHistoryRoute
+import com.haooz.chedule.ui.navigation.AiEduUrlEntryRoute
 import com.haooz.chedule.ui.navigation.AiEduPreviewRoute
 import com.haooz.chedule.ui.navigation.AiFeaturesRoute
 import com.haooz.chedule.ui.navigation.AiImportRoute
@@ -71,7 +72,6 @@ import com.haooz.chedule.ui.navigation.HolidaySettingsRoute
 import com.haooz.chedule.ui.navigation.McpServiceRoute
 import com.haooz.chedule.ui.navigation.LicenseRoute
 import com.haooz.chedule.ui.navigation.LocalAppRouter
-import com.haooz.chedule.ui.navigation.NAV_BG_DIM
 import com.haooz.chedule.ui.navigation.NAV_ENTER_DURATION
 import com.haooz.chedule.ui.navigation.NAV_ENTER_EASING
 import com.haooz.chedule.ui.navigation.NAV_EXIT_DURATION
@@ -86,6 +86,7 @@ import com.haooz.chedule.ui.navigation.UpdatePreferencesRoute
 import com.haooz.chedule.ui.navigation.UpdateSettingsRoute
 import com.haooz.chedule.ui.navigation.WebDavSettingsRoute
 import com.haooz.chedule.ui.navigation.WidgetIntroRoute
+import com.haooz.chedule.ui.navigation.NAV_BG_DIM
 import com.haooz.chedule.ui.navigation.rememberNavTransitionState
 import com.haooz.chedule.ui.navigation.settleOnGlobalCurve
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -162,7 +163,9 @@ private fun DefaultTabletSettingsPaneRouteContent(router: AppRouter, route: AppR
         AppRoute.ReminderTest -> ReminderTestRoute(router)
         AppRoute.AiEduImportHistory -> AiEduImportHistoryRoute(router)
         AppRoute.AiEduPreview -> AiEduPreviewRoute(router)
-        // Settings 会套娃；Weather / WebImport / AiEduImport 无兜底实现
+        // 输入网址这步内嵌右栏；确定后才跳全屏网页
+        AppRoute.AiEduUrlEntry -> AiEduUrlEntryRoute(router)
+        // Settings 会套娃；Weather / WebImport / AiEduImport 走全局全屏路由，右栏无兜底实现
         AppRoute.Settings,
         AppRoute.Weather,
         AppRoute.WebImport,
@@ -300,7 +303,7 @@ private fun TabletPaneNavHost(
             if (isTop && top > 0) {
                 Box(
                     Modifier.fillMaxSize().drawBehind {
-                        val a = if (progress.value < 0.999f) NAV_BG_DIM * progress.value else 0f
+                        val a = if (progress.value < 1f) NAV_BG_DIM * progress.value else 0f
                         if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
                     }
                 )
@@ -313,7 +316,7 @@ private fun TabletPaneNavHost(
                         .then(
                             if (isTop) Modifier
                             else Modifier.drawWithContent {
-                                if (progress.value < 0.999f) drawContent()
+                                if (progress.value < 1f) drawContent()
                             }
                         )
                         .layout { measurable, constraints ->
@@ -359,15 +362,18 @@ fun TabletSettingsScreen(
     fetchHolidayEntries: (suspend (year: Int) -> List<HolidayEntry>)? = null,
     showUpdateSettings: Boolean = true,
     showWidgetEntry: Boolean = true,
+    /** 本机应用商店是否已上架（透传给左栏搜索索引，口径同更新页）。 */
+    canOpenAppStore: () -> Boolean = { false },
 ) {
     // 右栏局部栈：二级页是根，三级页 push 进来替换右栏
     val globalRouter = LocalAppRouter.current
     val paneRouter = remember(globalRouter) {
         AppRouter().also {
             it.navigate(AppRoute.ScheduleSettings)
-            // 全屏页：Web 导入、开源协议、隐私政策，不塞进右栏
+            // 全屏页：Web 导入、AI 教务导入（网页宿主）、开源协议、隐私政策，不塞进右栏
             it.nativeRouteHandler = { route ->
                 if (route == AppRoute.WebImport ||
+                    route == AppRoute.AiEduImport ||
                     route == AppRoute.License ||
                     route == AppRoute.PrivacyPolicy
                 ) {
@@ -411,7 +417,7 @@ fun TabletSettingsScreen(
             .background(paneSurface)
             .then(
                 if (AppMaterialSettings.isNoneTier()) Modifier
-                else Modifier.layerBackdrop(overlayDialogBackdrop)
+                else Modifier.layerBackdrop(overlayDialogBackdrop, alwaysRecord = true)
             )
             .then(LocalPageStartPadding.current)
     ) {
@@ -444,7 +450,7 @@ fun TabletSettingsScreen(
                         .fillMaxSize()
                         .then(
                             if (AppMaterialSettings.isNoneTier()) Modifier
-                            else Modifier.layerBackdrop(leftPaneBackdrop)
+                            else Modifier.layerBackdrop(leftPaneBackdrop, alwaysRecord = true)
                         )
                 ) {
                     // SettingsScreen 组合期会取 LocalAppRouter，宿主没 provide 会崩
@@ -461,6 +467,7 @@ fun TabletSettingsScreen(
                             settingsScrollBehavior = null,
                             showUpdateSettings = showUpdateSettings,
                             showWidgetEntry = showWidgetEntry,
+                            canOpenAppStore = canOpenAppStore,
                             onOpenRoute = { route -> openFromLeft(route) },
                             // 栈底就是左栏选中的那一项，进三级页后仍然保持按下态
                             selectedRoute = paneRouter.routes.firstOrNull(),

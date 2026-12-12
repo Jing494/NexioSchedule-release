@@ -23,6 +23,7 @@ import com.haooz.chedule.ui.activities.ReminderPermissionRow
 import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.navigation.AboutRoute
 import com.haooz.chedule.ui.navigation.AiEduImportHistoryRoute
+import com.haooz.chedule.ui.navigation.AiEduUrlEntryRoute
 import com.haooz.chedule.ui.navigation.AiFeaturesRoute
 import com.haooz.chedule.ui.navigation.AiImportRoute
 import com.haooz.chedule.ui.navigation.AppRoute
@@ -68,15 +69,9 @@ private val OhosHiddenReminderPermissionRows = setOf(
 /**
  * 鸿蒙端的子页路由表。
  *
- * 为什么每个平台要有一份：`AppRoute` 是共享的，但「路由 → 具体页面 + 平台能力注入」这层
- * 天然与平台相关（Android 要传 Activity / 选图器 / 剪贴板，iOS 要传 UIKit 容器）。
- * Android 在 `:androidApp` 的 `AppRouteContent.kt`，iOS 在 `NexioIosRouteContent`，这里是第三份。
- *
- * ⚠ 本文件名不能叫 `AppRouteContent.kt`：Android 侧同包已有同名文件，两边会生成同一个
- * facade 类 `AppRouteContentKt`（见 `ui-shared` 的 AppRoutes.kt 顶部的告警）。
- *
- * 大部分页面直接调共享的 `XxxRoute(router)` —— 它们对平台能力的参数都有 Noop 默认值。
- * 少数真的需要平台能力的（网页导入 / 选文件）暂时挂 [RouteUnavailable]，等接 ArkTS 桥。
+ * `AppRoute` 共享，但「路由 → 页面 + 平台能力注入」与平台相关，故各平台一份（Android / iOS / 此处）。
+ * 本文件名不能叫 `AppRouteContent.kt`：Android 同包已有同名文件，会生成相同的 facade 类 `AppRouteContentKt`。
+ * 多数页面直接调共享 `XxxRoute(router)`（平台能力参数有 Noop 默认值）；少数需平台能力的暂挂 [RouteUnavailable]，等接 ArkTS 桥。
  */
 @Composable
 fun OhosRouteContent(router: AppRouter, route: AppRoute) {
@@ -187,7 +182,8 @@ fun OhosRouteContent(router: AppRouter, route: AppRoute) {
         // 网页导入：网页与它自己的顶栏/底栏都在 ArkUI 层（压在整个 Compose 之上），
         // Compose 这层只留空占位 + 路由生命周期 + 落库收尾。
         AppRoute.WebImport -> OhosWebImportRoute(router)
-        // AI 教务导入要「带回传的 JS 执行」+ 模型通道，鸿蒙端尚未搭桥
+        // 输入网址这步是纯 Compose，鸿蒙可用；网页那步要带回传的 JS 执行 + 模型通道，尚未搭桥
+        AppRoute.AiEduUrlEntry -> AiEduUrlEntryRoute(router = router)
         AppRoute.AiEduImport -> RouteUnavailable(router, "AI 教务导入")
         AppRoute.AiEduImportHistory -> AiEduImportHistoryRoute(router)
         // 预览页只从 AI 教务导入进入，那边在鸿蒙上还不可用
