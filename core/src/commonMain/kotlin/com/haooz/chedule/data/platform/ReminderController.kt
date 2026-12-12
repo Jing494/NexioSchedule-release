@@ -69,7 +69,7 @@ interface ReminderController {
      * @param inClassMode 课中 B 区**显式**选择；没设过必须传哨兵 -1（不是 0，0 是"正在上课"）。
      */
     fun effectiveInClassRightMode(preClassMode: Int, inClassMode: Int): Int =
-        if (inClassMode >= 0) inClassMode else if (preClassMode == 2) 1 else 0
+        resolveInClassRightMode(preClassMode, inClassMode)
 
     /** Shizuku 服务是否在运行。 */
     fun isShizukuRunning(): Boolean
@@ -151,6 +151,20 @@ interface ReminderController {
         const val MODE_DND = 0
         const val MODE_SILENT = 1
         const val MODE_PRIORITY = 2
+
+        /**
+         * 岛 B 区联动的**唯一**实现（纯函数，无状态）。
+         *
+         * 接口默认实现 [effectiveInClassRightMode] 委托到这里；设置页（外观浮层）直接调本函数 ——
+         * 那边没有 [ReminderController] 实例，但判定口径必须与岛侧完全一致。
+         *
+         * 规则：用户显式选过（>=0）就听用户的；没设过（-1）跟随课前。
+         * ★ 两边值空间不同，不能直接透传：课前 0/1/2（课程名/地点/倒计时），
+         *   课中只放得下 0（正在上课）/1（距下课倒计时）。所以「跟随课前」要翻译：
+         *   课前是倒计时(2) → 课中 1；其余 → 课中 0。
+         */
+        fun resolveInClassRightMode(preClassMode: Int, inClassMode: Int): Int =
+            if (inClassMode >= 0) inClassMode else if (preClassMode == 2) 1 else 0
     }
 }
 

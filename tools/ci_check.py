@@ -162,7 +162,9 @@ CHECKS = [
     (
         "岛 B 区判定被设置页复用（不要裸读 prefs 各写一套）",
         F_REMAPPEARANCE,
-        [r"effectiveInClassRightMode\("],
+        # 设置页（外观浮层）没有 ReminderController 实例，所以判定做成伴生对象上的纯函数，
+        # 接口默认实现与浮层都委托它 —— 名字变了，守卫跟着变。
+        [r"resolveInClassRightMode\("],
         [],
     ),
     (

@@ -476,10 +476,10 @@ private fun ReminderAppearancePanel(
     var islandInClassRightMode by remember {
         mutableIntStateOf(prefs.getInt(KEY_ISLAND_IN_CLASS_RIGHT, -1))
     }
-    // 课中 B 区**实际生效**的模式：唯一判定在 ReminderController.effectiveInClassRightMode
+    // 课中 B 区**实际生效**的模式：唯一判定在 ReminderController.resolveInClassRightMode
     //（设置页与岛侧共用这一份；过去两处各读各的，正是「课前在跳秒、上课后变静态」的根因）
     val effectiveIslandInClassRightMode =
-        ReminderController.effectiveInClassRightMode(islandRightMode, islandInClassRightMode)
+        ReminderController.resolveInClassRightMode(islandRightMode, islandInClassRightMode)
     var labelScope by remember {
         mutableIntStateOf(
             prefs.getInt(ClassroomLabel.KEY_SCOPE, ClassroomLabel.SCOPE_OFF)
