@@ -1440,13 +1440,16 @@ class CourseRepository private constructor() : PeriodTimeSource {
         prefs.edit { putBoolean(KEY_RETURN_DAY_BALANCE_ENABLED, enabled) }
     }
 
-    fun getReturnDayBalanceHour(): Int = safeGetInt(KEY_RETURN_DAY_BALANCE_HOUR, 9)
+    // ⚠ 这里直接用 prefs.getInt，不再经 safeGetInt：v3 的 KeyValueStore 已原生处理类型转换
+    //   （字符串里的数字能读出来、Float 会窄化，见 SqliteKeyValueStoreTest「类型不匹配返回默认值」），
+    //   不会再抛 ClassCastException，那层 try/catch 包装已无必要（上游重构时删掉了）。
+    fun getReturnDayBalanceHour(): Int = prefs.getInt(KEY_RETURN_DAY_BALANCE_HOUR, 9)
 
     fun setReturnDayBalanceHour(hour: Int) {
         prefs.edit { putInt(KEY_RETURN_DAY_BALANCE_HOUR, hour.coerceIn(0, 23)) }
     }
 
-    fun getReturnDayBalanceMinute(): Int = safeGetInt(KEY_RETURN_DAY_BALANCE_MINUTE, 0)
+    fun getReturnDayBalanceMinute(): Int = prefs.getInt(KEY_RETURN_DAY_BALANCE_MINUTE, 0)
 
     fun setReturnDayBalanceMinute(minute: Int) {
         prefs.edit { putInt(KEY_RETURN_DAY_BALANCE_MINUTE, minute.coerceIn(0, 59)) }
@@ -1457,7 +1460,7 @@ class CourseRepository private constructor() : PeriodTimeSource {
      * 语义：剩余天数 < N 才发 —— N=2 表示只提醒最后两天（含最后一天）。
      */
     fun getReturnDayBalanceLeadDays(): Int =
-        safeGetInt(KEY_RETURN_DAY_BALANCE_LEAD_DAYS, 0).coerceIn(0, 7)
+        prefs.getInt(KEY_RETURN_DAY_BALANCE_LEAD_DAYS, 0).coerceIn(0, 7)
 
     fun setReturnDayBalanceLeadDays(days: Int) {
         prefs.edit { putInt(KEY_RETURN_DAY_BALANCE_LEAD_DAYS, days.coerceIn(0, 7)) }
@@ -1471,13 +1474,13 @@ class CourseRepository private constructor() : PeriodTimeSource {
         prefs.edit { putBoolean(KEY_RETURN_DAY_PREP_ENABLED, enabled) }
     }
 
-    fun getReturnDayPrepHour(): Int = safeGetInt(KEY_RETURN_DAY_PREP_HOUR, 12)
+    fun getReturnDayPrepHour(): Int = prefs.getInt(KEY_RETURN_DAY_PREP_HOUR, 12)
 
     fun setReturnDayPrepHour(hour: Int) {
         prefs.edit { putInt(KEY_RETURN_DAY_PREP_HOUR, hour.coerceIn(0, 23)) }
     }
 
-    fun getReturnDayPrepMinute(): Int = safeGetInt(KEY_RETURN_DAY_PREP_MINUTE, 0)
+    fun getReturnDayPrepMinute(): Int = prefs.getInt(KEY_RETURN_DAY_PREP_MINUTE, 0)
 
     fun setReturnDayPrepMinute(minute: Int) {
         prefs.edit { putInt(KEY_RETURN_DAY_PREP_MINUTE, minute.coerceIn(0, 59)) }

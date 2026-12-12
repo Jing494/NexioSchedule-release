@@ -573,8 +573,14 @@ def main():
         "OverlayDialog", "Scaffold", "MiuixTheme", "MiuixIcons", "NexioTheme", "NexioIcons",
     )
     defined_here = set()
+    # 允许缩进：类内 / 对象内的 private 助手也算「已定义」（safeGetInt 那类就藏在缩进里）
+    _decl_re = re.compile(
+        r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:internal |private |public |protected |override |suspend |inline |operator |tailrec )*"
+        r"(?:fun|class|object|val|var|interface|typealias) (?:<[^>]+>\s*)?(?:[A-Za-z_][\w.]*\.)?([A-Za-z_]\w*)",
+        re.M,
+    )
     for _name, text in walk_kt():
-        defined_here.update(re.findall(r"^(?:internal |private |public )?(?:fun|class|object|val) ([A-Za-z_]\w*)", text, re.M))
+        defined_here.update(_decl_re.findall(text))
     missing_imports = []
     for name, text in walk_kt():
         imported = set()
