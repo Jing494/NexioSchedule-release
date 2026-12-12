@@ -336,6 +336,13 @@ CHECKS = [
         [],
     ),
     (
+        "发版 workflow 必须装 Rust + cargo-ndk（上游 2.0 起 preBuild 依赖 Rust JNI 库）"
+        "（缺了不是「编不过某个类」，而是 preBuild 直接抛异常、构建根本没开始）",
+        WF_REL,
+        [r"cargo install cargo-ndk", r"rustup target add aarch64-linux-android"],
+        [],
+    ),
+    (
         "提醒体检要认识「假期首末课程排除」（否则用户会以为提醒坏了）",
         F_REMSCREEN,
         # 2026-11-15：文案已抽到 i18n（ReminderHealthStr.holidayExclusion*），
