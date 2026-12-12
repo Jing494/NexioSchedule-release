@@ -1058,3 +1058,30 @@ AiEduAgentClient.turnStream    → byok.isUsable ? AiDirectClient.turnStream
   `agenda_items` 且用户拒绝授权，会**整体中止恢复**（上游设计，避免「课表回来了日程没回来」的半截状态）。
   首次遇到时提示语是明确的，不是 bug。
 
+
+### 发布结果（2026-12-12）
+
+| 项 | 值 |
+|---|---|
+| 版本 | `v2.0.2.48-gh48`（versionCode **20248**） |
+| APK | 5,967,090 B，sha256 `bfddb05b…d7b76a` |
+| 签名 | `C2:04:ED:DD…9A:8B:C3` = `EXPECT_CERT` → 可覆盖 gh47 |
+| 双平台 | GitHub + Gitee 同名 Release，Gitee 附件核验通过 |
+| 本地归档 | `dist-v60/` |
+| issue | #5（上游合并）/ #6（自动构建失败）均已补结论并关闭，两仓 open = 0 |
+
+### 构建期教训（本轮最耗时的部分，五轮 dry-run）
+
+代码层面的合并只花了一轮，剩下五轮全是**上游 2.0 换了一批构建期要求**：
+
+| 轮 | 根因 | 修法 |
+|---|---|---|
+| 1 | `RELEASE_TOKEN` 过期（11-20 旧 PAT） | 换新 PAT |
+| 2 | 发版 workflow 把 Gradle 版本**写死 9.5.1**，AGP 9.4.0 要求 ≥9.6.0 | 从 wrapper 读 + 门禁 |
+| 3 | 上游删了本 fork 的私有助手 `safeGetInt`（v3 存储已原生处理类型转换） | 5 处改回 `prefs.getInt` |
+| 4 | **上游 master 自己编不过**：`MORPH_EXIT_BLUR_MILLIS` 不在 NexioUI 0.1.7、`alwaysRecord` 已改名 `mustRecord` | 本地垫片 + 改名 |
+| 5 | `ReminderController` 是 interface，浮层里调不到默认实现 | 抽成伴生对象纯函数 |
+
+> **最重要的一条**：合并式 fork 的「上游」本身可能是红的（实测上游 master 的 CI = failure）。
+> 遇到符号找不到，先确认是不是上游引用了自己没发布的库版本，别急着改自己的代码。
+
