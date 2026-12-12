@@ -45,7 +45,6 @@ import com.haooz.chedule.i18n.McpStr
 import com.haooz.chedule.i18n.PreferenceStr
 import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.i18n.ReminderTestStr
-import com.haooz.chedule.i18n.AiStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.i18n.SettingsStr
 import com.haooz.chedule.i18n.TimeCfgStr

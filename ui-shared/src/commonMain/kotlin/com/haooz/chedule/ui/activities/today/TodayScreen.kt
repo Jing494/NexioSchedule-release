@@ -105,6 +105,8 @@ import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
 import com.haooz.chedule.ui.activities.classschedule.minuteText
 import com.haooz.chedule.ui.activities.classschedule.parseHmMinutes
 import com.haooz.chedule.ui.activities.classschedule.sectionAtMinute
+import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.theme.scheduleAccentColor
 import com.haooz.chedule.ui.activities.main.MorePopupMenus
 import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
@@ -1847,7 +1849,7 @@ fun TodayScreen(
             PageLockedTopBarTheme(c.forcedDarkTheme) {
                 Box(Modifier.then(
                     if (glassLayersEnabled && topBarLayerWanted) {
-                        Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
+                        Modifier.layerBackdrop(topBarBackdrop, mustRecord = { true })
                     } else Modifier
                 )) {
                 TodayTopBar(

@@ -417,7 +417,7 @@ fun TabletSettingsScreen(
             .background(paneSurface)
             .then(
                 if (AppMaterialSettings.isNoneTier()) Modifier
-                else Modifier.layerBackdrop(overlayDialogBackdrop, alwaysRecord = true)
+                else Modifier.layerBackdrop(overlayDialogBackdrop, mustRecord = { true })
             )
             .then(LocalPageStartPadding.current)
     ) {
@@ -450,7 +450,7 @@ fun TabletSettingsScreen(
                         .fillMaxSize()
                         .then(
                             if (AppMaterialSettings.isNoneTier()) Modifier
-                            else Modifier.layerBackdrop(leftPaneBackdrop, alwaysRecord = true)
+                            else Modifier.layerBackdrop(leftPaneBackdrop, mustRecord = { true })
                         )
                 ) {
                     // SettingsScreen 组合期会取 LocalAppRouter，宿主没 provide 会崩

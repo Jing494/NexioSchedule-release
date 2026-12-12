@@ -80,7 +80,7 @@ import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
+import com.haooz.chedule.ui.utils.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing

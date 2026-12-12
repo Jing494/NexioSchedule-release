@@ -601,6 +601,28 @@ def main():
     else:
         print("  ✓ 上游换库后没有「用了但没 import」的符号")
 
+    # ── 上游引用了「库里还没有」的符号：本地垫片必须留着 ──
+    # 2026-12-12 跟 2.0.2 时，上游 master 本身**编不过**：
+    #   · `MORPH_EXIT_BLUR_MILLIS`（e9f767ec 引入）在 NexioUI 0.1.7 里不存在
+    #     （0.1.7 出包于 12-10，提交在 12-11；上游自己的 CI 也是红的）
+    #   · `layerBackdrop(alwaysRecord = …)` 在 SoftGlass 0.1.6 里已改名为 `mustRecord`
+    # 我们在本地补了垫片 / 改用了新形参，否则这个 fork 跟着上游一起编不过。
+    # 这条门禁盯住两件事：垫片还在、且没有别处再引用旧形参。
+    shim = read(f"{J_SHARED}/ui/utils/NexioUiShims.kt") or ""
+    broken_syms = []
+    if "MORPH_EXIT_BLUR_MILLIS" not in shim:
+        broken_syms.append("NexioUiShims.kt 里没有 MORPH_EXIT_BLUR_MILLIS 垫片")
+    for _n, _t in walk_kt():
+        if re.search(r"alwaysRecord\s*=", _t):
+            broken_syms.append("%s 还在用 layerBackdrop(alwaysRecord=…)（SoftGlass 0.1.6 已改名 mustRecord）" % _n)
+    if broken_syms:
+        failures.append((0, "上游引用库里没有的符号时，本地垫片/改名必须到位", broken_syms))
+        print("  ✗ 上游引用库里没有的符号时，本地垫片/改名必须到位：")
+        for b in broken_syms[:8]:
+            print("        %s" % b)
+    else:
+        print("  ✓ 上游缺失符号的本地垫片与改名都在位")
+
     # ── 设置首页入口 ⊆ 搜索索引（集合比对，正则表达不了）──
     # 真实反馈：设置首页有「通知与超级岛测试」入口，但搜索索引里没有这条，
     # 于是搜「通知」「超级岛」都查不到 —— 用户以为功能不存在。
