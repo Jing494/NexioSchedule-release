@@ -250,9 +250,15 @@ jobs:
           RELEASE_REPO: ${{ vars.RELEASE_REPO }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          # CI 在云端，用官方 Gradle 源（仓库里的 wrapper 指向的是国内镜像）
-          sed -i 's#distributionUrl=.*#distributionUrl=https://services.gradle.org/distributions/gradle-9.5.1-bin.zip#' \
+          # CI 在云端，用官方 Gradle 源（仓库里的 wrapper 指向的是国内镜像）。
+          # ★ 版本号**从仓库里的 wrapper 读**，别写死：AGP 对 Gradle 有最低版本要求
+          #   （9.4.0 起要求 ≥ 9.6.0），写死 9.5.1 会在 apply plugin 阶段直接失败，
+          #   报错还只写 "Minimum supported Gradle version is 9.6.0"，与源码无关。
+          GRADLE_VER=$(grep -oP 'gradle-\K[0-9.]+(?=-bin\.zip)' gradle/wrapper/gradle-wrapper.properties)
+          echo "Gradle 版本（取自 wrapper）：$GRADLE_VER"
+          sed -i "s#distributionUrl=.*#distributionUrl=https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip#" \
             gradle/wrapper/gradle-wrapper.properties
+          grep -n 'distributionUrl' gradle/wrapper/gradle-wrapper.properties
           VNAME=$(grep -oP 'versionName = "\K[^"]+' androidApp/build.gradle.kts)
           MAINVER=$(echo "$VNAME" | sed 's/-.*//')
           VC=$(grep -oP 'versionCode = \K[0-9]+' androidApp/build.gradle.kts)

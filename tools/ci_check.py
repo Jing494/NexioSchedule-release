@@ -343,6 +343,14 @@ CHECKS = [
         [],
     ),
     (
+        "发版 workflow 的 Gradle 版本必须取自 wrapper，不许写死"
+        "（AGP 有最低 Gradle 要求：写死 9.5.1 遇上 AGP 9.4.0 会在 apply plugin 阶段就失败，"
+        "报错只写 Minimum supported Gradle version，跟源码毫无关系）",
+        WF_REL,
+        [r"GRADLE_VER=\$\(grep .*gradle-wrapper\.properties\)"],
+        [r"gradle-9\.[0-9.]+-bin\.zip#"],
+    ),
+    (
         "提醒体检要认识「假期首末课程排除」（否则用户会以为提醒坏了）",
         F_REMSCREEN,
         # 2026-11-15：文案已抽到 i18n（ReminderHealthStr.holidayExclusion*），
